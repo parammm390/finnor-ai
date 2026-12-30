@@ -307,3 +307,64 @@ test("assigned Work, exact exhibit, current review and saved draft from signed e
     await info.attach("transcript", { path, contentType: "application/json" })
   }
 })
+
+test("signed investment review distinguishes source changes and private assumptions without granting approval", async ({ page, baseURL }, info) => {
+  test.skip(!fixture || baseURL !== base || baseline, "Requires the loopback EmployeeDesk fixture")
+  test.skip(!["desktop-chromium", "mobile-375"].includes(info.project.name), "Check both Desk layouts")
+  test.setTimeout(180_000)
+  const key = answerKey.parse(JSON.parse(await readFile(fixture ?? "", "utf8")))
+  const work = key.expected[0]
+  const final = await page.request.get("http://127.0.0.1:4591/__fixture/oracle")
+  const before = await final.json()
+  await page.goto("/centropy/login")
+  await page.getByLabel("Email").fill(key.actors[0].email)
+  await page.getByLabel("Password").fill("disposable-employee-desk")
+  await page.getByRole("button", { name: "Sign in", exact: true }).click()
+  await expect(page.getByRole("heading", { name: "New investigation" })).toBeVisible({ timeout: 60_000 })
+  await page.goto("/centropy/desk/work?workId=" + work.workId)
+  const analysis = page.getByRole("region", { name: "Investment analysis" })
+  await analysis.getByRole("button", { name: /Investment analysis/ }).click({timeout: 45_000})
+  await analysis.getByRole("button", { name: "Run analysis" }).click()
+  const result = analysis.getByRole("region", { name: "Investment findings" })
+  await expect(result).toContainText("Insufficient evidence")
+  await expect(result).toContainText("$10,000,000 → $9,000,000")
+  await result.getByText("Sources, calculations and limits").click()
+  await expect(result).toContainText(work.versions[1].hash)
+  await analysis.getByLabel("Use current Work exhibits").uncheck()
+  await expect(result).toBeHidden()
+  await analysis.getByLabel("Fiscal year end").fill("2017-12-31")
+  await analysis.getByLabel("Operating cash flow").fill("-3")
+  await analysis.getByLabel("Net income").fill("9")
+  await analysis.getByLabel("Current assets").fill("10")
+  await analysis.getByLabel("Current liabilities").fill("50")
+  await analysis.getByRole("button", { name: "Run analysis" }).click()
+  await expect(result).toContainText("Investigate")
+  await expect(result).toContainText("$12")
+  await expect(result).toContainText("−$40")
+  await expect(result).not.toContainText(work.versions[1].hash)
+  await result.getByText("Five competing explanations").click()
+  await expect(result).toContainText("Misstatement test")
+  await expect(result).toContainText("Other use of capital")
+  await analysis.getByLabel("Model entry terms", { exact: false }).check()
+  await analysis.getByLabel("Price an investigation").check()
+  const fields = {
+    salesA: "80", salesB: "20", retentionA: "10000", retentionB: "10000", priceBps: "0",
+    priceResponseBps: "0", newSales: "0", grossMarginBps: "5000", fixedCosts: "30", workingCapitalBps: "1000",
+    capex: "3", taxBps: "0", ask: "150", opening: "10", minCash: "5", debt: "60", interestBps: "1000",
+    maturityYear: "2", maxLeverage: "4", refinanceMultiple: "3", exitMultiple: "8", alternativeBps: "0",
+    failureRecoveryBps: "0", budget: "2", weightBps: "3000", startYear: "1", churnBps: "0", competitionBps: "0",
+    spreadBps: "0", claim: "25", exitCut: "0", question: "Check the legal release", cost: "1", normal: "0", stressed: "10000",
+  }
+  for (const [name, value] of Object.entries(fields)) await analysis.locator('input[name="' + name + '"]').fill(value)
+  await analysis.getByRole("button", { name: "Run analysis" }).click()
+  await expect(result).toContainText("Year 1 liquidity")
+  await expect(result).toContainText("$29 net")
+  await result.locator("summary").filter({hasText: /Base ·/}).click()
+  await expect(result).toContainText("Exit equity $143")
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0)
+  await result.scrollIntoViewIfNeeded()
+  await page.screenshot({ path: info.outputPath("investment.png"), animations: "disabled" })
+  await analysis.getByLabel("Entry enterprise value").fill("155")
+  await expect(result).toBeHidden()
+  expect(await (await page.request.get("http://127.0.0.1:4591/__fixture/oracle")).json()).toEqual(before)
+})

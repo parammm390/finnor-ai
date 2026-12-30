@@ -207,6 +207,7 @@
       ["workforce/participants/:id",46],
       ["workforce/proposals/:id",46],
       ["works/:id/handoff",48],
+      ["works/:id/investigation",4],
       ["works/:id/objective",47],
       ["works/:id/retry",48]
     ],

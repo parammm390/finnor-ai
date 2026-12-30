@@ -156,6 +156,7 @@ async function readDeskExhibit(
   workId: string,
   entry: ReturnType<typeof evidenceFromWorkEvents>[number],
   selected: DeskExhibitSelection,
+  dealId?: string,
 ) {
   const exact = [entry.cited, entry.current].find(version => version.id === selected.versionId);
   if (!exact || (selected.compare && (!entry.changed || exact.id !== entry.current.id))) return null;
@@ -168,6 +169,7 @@ async function readDeskExhibit(
     eq(v.sourceId, entry.sourceId), inArray(v.id, expected.map(item => item.id))));
   const root = exhibitRoot.safeParse(rows.find(row => row.id === exact.id)?.root);
   if (!root.success) return null;
+  if (dealId && (root.data.entityType !== "pe_deal" || root.data.entityId !== dealId)) return null;
   if (!expected.every(version => rows.some(row => {
     const bound = exhibitRoot.safeParse(row.root);
     return row.id === version.id && row.versionNumber === version.versionNumber
@@ -364,5 +366,36 @@ export async function readEmployeeDesk(ctx: TenantContext, workId?: string, sele
         item.type !== evidenceHistoryGap && Number(item.sourceCount) <= 50 && versionRecord.safeParse(item.version).success),
       approvals: approvals.filter(item => item.workId === id).map(item => item.approval),
     };
+  });
+}
+
+/** Require a single linked deal and complete citation coverage. A newer source
+ * head, an unauthorized version or ambiguous root invalidates the entire cut. */
+export async function readInvestigationExhibits(ctx: TenantContext, workId: string) {
+  if (ctx.role !== "owner") return null;
+  const employeeId = requestEmployee(ctx);
+  const { tenantId } = ctx;
+  return withTenantTransaction(tenantId, { userId: employeeId, readOnly: true, isolation: "repeatable read" }, async (db, client) => {
+    const links = await db.selectDistinct({ dealId: workEntityLinks.entityId }).from(works)
+      .innerJoin(workEntityLinks, and(eq(works.tenantId, workEntityLinks.tenantId), eq(works.id, workEntityLinks.workId)))
+      .where(and(eq(works.tenantId, tenantId), eq(works.id, workId), employeeVisibleWork(employeeId),
+        eq(workEntityLinks.entityType, "pe_deal"))).limit(2);
+    const deal = links[0]?.dealId;
+    if (links.length !== 1 || !deal) return null;
+    const rows = (await db.execute<EvidenceRow>(employeeDeskEvidenceQuery(tenantId, [workId]))).rows;
+    if (rows.some(row => row.type === evidenceHistoryGap || Number(row.sourceCount) > 12 ||
+      !versionRecord.safeParse(row.version).success)) return null;
+    const result = [];
+    for (const entry of evidenceFromWorkEvents(rows)) {
+      const { sourceId, current, cited, changed } = entry;
+      const source = await readDeskExhibit(ctx, db, client, workId, entry, {
+        sourceId, versionId: current.id, compare: changed ? "1" : undefined,
+      }, deal);
+      if (!source?.current) return null;
+      const version = (v: Version) => ({ versionId: v.id, hash: v.contentHash, asOf: v.asOf,
+        content: source.versions.find(r => r.id === v.id)!.content });
+      result.push({ sourceId, ...version(current), ...(changed ? { prior: version(cited) } : {}) });
+    }
+    return { deal, exhibits: result.sort((a,b) => a.sourceId.localeCompare(b.sourceId)) };
   });
 }

@@ -21456,6 +21456,37 @@
       "source": "finnor-os/apps/api/app/api/works/[id]/handoff/route.ts"
     },
     {
+      "capabilityId": "http.post.works.$id.investigation",
+      "family": "work",
+      "owner": "@finnor/db",
+      "transport": "http",
+      "method": "POST",
+      "routePattern": "works/:id/investigation",
+      "routeDepth": 3,
+      "classification": "READ",
+      "kind": "read",
+      "userProduct": true,
+      "agentProduct": false,
+      "modelCallable": false,
+      "humanOnly": false,
+      "adminOnly": false,
+      "systemOnly": false,
+      "requiredContext": [
+        "path_reference"
+      ],
+      "authorityClass": "query",
+      "effectClass": null,
+      "verificationClass": "canonical_read",
+      "presentationTargets": [
+        "THREAD",
+        "CANVAS"
+      ],
+      "invalidationTags": [],
+      "timeoutClass": "READ",
+      "tests": [],
+      "source": "finnor-os/apps/api/app/api/works/[id]/investigation/route.ts"
+    },
+    {
       "capabilityId": "http.post.works.$id.objective",
       "family": "work",
       "owner": "@finnor/db",

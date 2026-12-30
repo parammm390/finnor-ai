@@ -212,6 +212,7 @@ const atlasOperations = new Map([...block(atlasSource, "export const R7Operation
 if (!atlasOperations.size) throw new Error("Missing versioned R7 operation classes")
 
 const operationClasses = new Map()
+operationClasses.set("works/:id/investigation", "READ")
 operationClasses.set("company-brain/z1-cancel-shared-work", "CONTROL")
 operationClasses.set("company-brain/viability-recover", "CONTROL")
 for (const operation of ["execution-proof-read", "execution-proof-list"])

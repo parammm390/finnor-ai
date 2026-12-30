@@ -1,4 +1,4 @@
-// Generated from finnor-os/openapi.json, SHA-256 f4a7d8876db44f6eb05e05ee4e10fbc2ee2ecee4b3431650c7549d9a2dfa8fe4.
+// Generated from finnor-os/openapi.json, SHA-256 a166ef7ff17c3d1a40bd2c1d6c9f0a1f9fdebe12b9f3d764d16ad33c64f940ea.
 export interface paths {
     "/api/interventions/assess-pywhy": {
         parameters: {
@@ -4851,6 +4851,173 @@ export interface paths {
         };
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/works/{id}/investigation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Read-only Work analysis. Recipients can model supplied USD assumptions. Current deal exhibits require owner and source access. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": {
+                        /** @constant */
+                        mode: "scenario";
+                        statement?: {
+                            /** Format: date */
+                            yearEnd: string;
+                            facts: {
+                                operatingCash?: string;
+                                netIncome?: string;
+                                assets?: string;
+                                liabilities?: string;
+                                currentAssets?: string;
+                                currentLiabilities?: string;
+                                sales?: string;
+                                priorSales?: string;
+                                cash?: string;
+                                dueWithinYear?: string;
+                                disputedClaim?: string;
+                                topCustomerSales?: string;
+                            };
+                        };
+                        model?: {
+                            cohorts: {
+                                sales: string;
+                                retentionBps: number;
+                            }[];
+                            priceBps: number;
+                            priceResponseBps: number;
+                            newSales: string;
+                            grossMarginBps: number;
+                            fixedCosts: string;
+                            workingCapitalBps: number;
+                            capex: string;
+                            taxBps: number;
+                            ask: string;
+                            cash: string;
+                            minCash: string;
+                            debt: string;
+                            interestBps: number;
+                            maturityYear: number;
+                            maxLeverage: string;
+                            refinanceMultiple: string;
+                            exitMultiple: string;
+                            alternativeBps: number;
+                            failureRecoveryBps: number;
+                            budget: string;
+                            regimes: {
+                                name: string;
+                                weightBps: number;
+                                startYear: number;
+                                churnBps: number;
+                                competitionBps: number;
+                                spreadBps: number;
+                                claim: string;
+                                exitCut: string;
+                            }[];
+                            tests: {
+                                question: string;
+                                cost: string;
+                                positiveBps: number[];
+                            }[];
+                        };
+                    } | {
+                        /** @constant */
+                        mode: "exhibits";
+                        model?: {
+                            cohorts: {
+                                sales: string;
+                                retentionBps: number;
+                            }[];
+                            priceBps: number;
+                            priceResponseBps: number;
+                            newSales: string;
+                            grossMarginBps: number;
+                            fixedCosts: string;
+                            workingCapitalBps: number;
+                            capex: string;
+                            taxBps: number;
+                            ask: string;
+                            cash: string;
+                            minCash: string;
+                            debt: string;
+                            interestBps: number;
+                            maturityYear: number;
+                            maxLeverage: string;
+                            refinanceMultiple: string;
+                            exitMultiple: string;
+                            alternativeBps: number;
+                            failureRecoveryBps: number;
+                            budget: string;
+                            regimes: {
+                                name: string;
+                                weightBps: number;
+                                startYear: number;
+                                churnBps: number;
+                                competitionBps: number;
+                                spreadBps: number;
+                                claim: string;
+                                exitCut: string;
+                            }[];
+                            tests: {
+                                question: string;
+                                cost: string;
+                                positiveBps: number[];
+                            }[];
+                        };
+                    };
+                };
+            };
+            responses: {
+                /** @description Conditional findings, evidence, calculations, objections and reversal conditions. No execution authority. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Invalid scenario */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Work or evidence unavailable */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Work changed during the read */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;

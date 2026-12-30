@@ -1,0 +1,23 @@
+.ir { border-top: 1px solid var(--ct-line); padding: 12px clamp(14px, 3vw, 22px); font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.ir .ir-toggle { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 44px; font-weight: 600; background: transparent; color: var(--ct-text); border: 0; padding: 0; }
+.ir .ir-toggle span, .ir strong span { color: var(--ct-accent); font-size: 13px; }
+.ir form, .ir-report { display: grid; gap: 15px; padding-block: 12px; grid-template-columns: minmax(0, 1fr); }
+.ir h4 { margin: 6px 0 0; }
+.ir-fields, .ir-metrics { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,190px),1fr)); gap: 12px; }
+.ir input:not([type=checkbox]) { display: block; margin-top: 4px; min-height: 40px; width: 100%; min-width: 0; background: var(--ct-bg); border: 1px solid var(--ct-line); border-radius: 6px; color: var(--ct-text); font: inherit; padding: 6px 10px; }
+.ir input[type=checkbox] { margin-right: 6px; accent-color: var(--ct-accent); }
+.ir label, .ir small, .ir-metrics { font-size: 13px; color: var(--ct-muted); }
+.ir .ir-run { padding: 10px 18px; justify-self: start; background: var(--ct-accent); color: var(--ct-bg); font-weight: 600; border-radius: 7px; border: 0; }
+.ir summary, .ir button { cursor: pointer; }
+.ir summary { padding: 11px 0; border-top: 1px solid var(--ct-line); font-weight: 550; }
+.ir .ir-verdict { padding: 13px 16px; border-left: 3px solid var(--ct-accent); background: var(--ct-panel); }
+.ir .ir-verdict h3 { font-size: 24px; margin: 4px 0; letter-spacing: -.03em; }
+.ir-metrics strong { display: block; color: var(--ct-text); font-size: 17px; font-variant-numeric: tabular-nums; }
+.ir-row { padding: 9px 0; }
+.ir strong span { text-transform: uppercase; letter-spacing: .04em; margin-right: 6px; font-size: 11px; }
+.ir strong span:is([data-state=adverse], [data-state=conflict]) { color: #f0ca89; }
+.ir details p { margin-bottom: 8px; }
+.ir-table { overflow-x: auto; }
+.ir table { width: 100%; font-variant-numeric: tabular-nums; white-space: nowrap; font-size: 13px; }
+.ir td, .ir th { padding: 4px 8px; text-align: right; }
+.ir th:first-child { text-align: left; text-transform: capitalize; color: var(--ct-muted); }
