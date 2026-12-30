@@ -39,7 +39,32 @@ const Split = z.object({
   }).strict().optional(),
 }).strict();
 
+// The frame is evidence about selection. A second book is a conditional
+// cross-check. Neither is an independent profit assessment or permission.
+const Perimeter = z.object({
+  frames: z.array(id).max(32), witnesses: z.array(id).max(32),
+  roster: digest.optional(), basis: digest.optional(), inspected: digest.optional(),
+  available: z.literal(true).optional(), matched: count, outside: z.tuple([count,count]), holdout: count,
+  lower: Amount.nullable(), upper: Amount.nullable(), revision: count,
+  columns: z.tuple([count,count,count]).optional(),
+  projection: z.tuple([count,count,count]).optional(),
+  service:z.literal(true).optional(),
+  splits:z.array(z.object({batch:count,positions:z.array(count).min(1).max(64)}).strict()).min(1).max(32).optional(),
+  subtotals:z.array(z.object({ first:count,second:count,members:count }).strict()).min(1).max(32).optional(),
+  batches: z.object({ columns:z.array(z.tuple([count,count,count])).min(1).max(3),intersections:count }).strict().optional(),
+  anchors: z.array(id).max(32).optional(),
+  sensitivity: z.object({
+    lower: Amount, upper: Amount, anchored: count,
+    followUp: z.object({row: count, tightensBy: Amount}).strict().optional(),
+  }).strict().optional(),
+  question: text, status: z.enum(["unavailable","ambiguous","robust","seek","confirmed","reversed","inconclusive"]),
+  // Business records use the reporting currency. Worker charges use the
+  // existing compute reservation and must never enter the cash ledger.
+  read: z.object({ step: id, reservedMicros: count }).strict().optional(),
+}).strict();
+
 export const JourneyComparison = z.object({
+  perimeter: Perimeter.optional(),
   companyId: id, process: code, currency: z.string().regex(/^[A-Z]{3}$/),
   forecast: Forecast, tickets: z.array(id).min(1).max(32), registers: z.array(id).max(32), outcomes: z.array(id).max(32),
   staffing: z.object({ operators: count, days: count, better: count, worse: count, tied: count }).strict().optional(),

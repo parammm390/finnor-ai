@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { auxiliary, checkPerimeter, type InspectionCost, type Table } from "./mandate-perimeter";
 import { sha256 } from "../../planning/src/canonical";
 import { Instant } from "../../shared-types/src/mandate-v1";
 import type { Journey, Origin } from "../../shared-types/src/mission-evidence";
@@ -25,8 +26,8 @@ export type ActivitySource = { committedAt?: string; versionNumber?: number; ori
 export type Raw = Pick<ActivitySource, "committedAt" | "versionNumber"> & { origin: Origin; rows: Record<string, unknown>[]; positions: Map<object, number> };
 // An earlier admission is a coverage requirement, never a usable outcome.
 // These internal guards are not serialized with a new decision.
-export type IntakeGuard = { sources: string[]; minimum: Map<string, number>; admissions?: Journey["admissions"] };
-type Inspection = SplitContext & { intake?: Map<string, IntakeGuard> };
+export type IntakeGuard = { sources: string[]; minimum: Map<string, number>; roster?: string; checkpoint?: boolean; assignment?: boolean; service?: boolean; admissions?: Journey["admissions"] };
+type Inspection = SplitContext & { inspect?: (journey: Journey) => InspectionCost | undefined; intake?: Map<string, IntakeGuard> };
 type Group = SplitSources & { companyId: string; process: string; logs: Raw[]; arrivals: Raw[]; outcomes: Raw[]; controls: Raw[]; disputed: Raw[] };
 const iso = (ms: number) => new Date(ms).toISOString();
 const versions = (logs: Raw[]) => [...new Set(logs.map(x => x.origin.versionId))].sort();
@@ -439,6 +440,7 @@ function reconcile(d: Journey, g: Group, jobs: Map<string, Ticket>, previous: Jo
 export function compareJourneys(sources: ActivitySource[], currency: string | null, previous: Journey[], revision: number,
   context?: Inspection) {
   const groups = new Map<string, Group>();
+  const books = new Map<string,Table[]>();
   let remaining = 4096;
   const overflow = { limited: true, journeys: [] as Journey[] };
   if (!currency) return { ...overflow, limited: false };
@@ -467,6 +469,10 @@ export function compareJourneys(sources: ActivitySource[], currency: string | nu
       log.rows.push(row);
       byGroup.set(group, log);
     }
+    if (!byGroup.size) {
+      const table = auxiliary(source,raw);
+      if (table) books.set(source.companyId,[...books.get(source.companyId) ?? [],table]);
+    }
     const incomplete = [...byGroup.values()].reduce((n,x) => n+x.rows.length, 0) !== raw.length;
     for (const [group, log] of byGroup) {
       if (kinds.size !== 1 || incomplete) group.disputed.push(log);
@@ -479,7 +485,12 @@ export function compareJourneys(sources: ActivitySource[], currency: string | nu
         group.disputed.length + group.queues.length + group.dispatches.length + group.returns.length > 32) return overflow;
     if (!group.logs.length) continue;
     const decision = forecast(group, currency, previous, revision, context);
-    if (decision) journeys.push(decision);
+    if (decision) {
+      const last = previous.find(j => j.forecast.basis === decision.forecast.basis);
+      checkPerimeter(decision,group.arrivals,group.outcomes,books.get(group.companyId) ?? [],last,revision,
+        context?.intake?.get(group.companyId + "/" + group.process),context?.inspect);
+      journeys.push(decision);
+    }
     if (journeys.length > 8) return overflow;
   }
   return { limited: false, journeys };

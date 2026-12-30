@@ -21,7 +21,8 @@ import { canReadOperatingWorldTx, operatingSources, operatingCutTx } from "./man
 import { revisePolicy } from "./mission-policy";
 import { compareCapacity } from "./mission-capacity";
 import { latestOpportunityStart } from "./mission-allocation";
-import { availableHeadroom } from "./mandate-strategy";
+import { availableHeadroom, challengeStrategies } from "./mandate-strategy";
+import type { InspectionCost } from "./mandate-perimeter";
 import { queryAuthorityRequest } from "./authority-runtime";
 
 /** A route can crash after the native transaction but before the optional
@@ -237,7 +238,7 @@ export async function acceptMandateTx(db: Db, ctx: TenantContext, loop: MissionL
 }
 
 export async function inspectMissionTx(client: PoolClient, ctx: TenantContext, head: MandateRevision,
-  reader?: FinanceRead, recordSplit = false): Promise<MissionInspection & { studies: Awaited<ReturnType<typeof operatingCutTx>>; operations?: Operations; statements?: StatementBook; canQueryWorld: boolean; settlement: Awaited<ReturnType<typeof inspectSettlementTx>> | null; profile: MissionRecords | null; readable: boolean }> {
+  reader?: FinanceRead, recordSplit = false, reservation?: InspectionCost): Promise<MissionInspection & { studies: Awaited<ReturnType<typeof operatingCutTx>>; operations?: Operations; statements?: StatementBook; canQueryWorld: boolean; settlement: Awaited<ReturnType<typeof inspectSettlementTx>> | null; profile: MissionRecords | null; readable: boolean }> {
   const original = head.mandate;
   const { sequence, profile, authority, validUntil, readable, fingerprint, fund } = await recordsTx(client, ctx, original.root, original.workInputId, original.workId);
   const { mandate, unknowns, conflict } = resolveMandate(original, profile, fund);
@@ -279,7 +280,20 @@ export async function inspectMissionTx(client: PoolClient, ctx: TenantContext, h
     review && { review, sequence, generation: head.generation, authority, policy: head.policy }) : [];
   const sources: OperatingSource[] = [];
   const { research, fieldEvidence: evidence, statements } = readable
-    ? await recallMissionEvidenceTx(client, ctx, mandate, head, conflict ? null : profile, recordSplit, sources, [...logs.flatMap(s => s.ids), ...(review ? [review.sourceId] : [])])
+    ? await recallMissionEvidenceTx(client, ctx, mandate, head, conflict ? null : profile, recordSplit, sources, [...logs.flatMap(s => s.ids), ...(review ? [review.sourceId] : [])], journey => {
+      if (!reservation || head.event !== "proposed" || !profile || conflict || !head.fieldEvidence || !worldAllowed) return;
+      const ref = head.fieldEvidence.journeys.find(j=>j.forecast.basis===journey.forecast.basis);
+      if (!ref || ref.perimeter?.status !== "seek") return;
+      // Spend at most one already-reserved local check. Challenge the
+      // entire book under both answers before opening the extra outcomes.
+      const choices = (pass: boolean) => challengeStrategies(mandate,structuredClone(head.proposals),
+        head.measures.gap,unknowns,head.policy,new Date(),{ ...head.fieldEvidence!,
+          journeys: head.fieldEvidence!.journeys.map(j=>j===ref && pass ? journey : j) }).selected;
+      if (same(choices(true),choices(false))) return;
+      const spent = reservation;
+      reservation = undefined;
+      return spent;
+    })
     : { research: [], fieldEvidence: undefined };
   // Clock-only changes in a role assignment have no grant-revision event.
   // Carry the earlier boundary into the same durable review timer.

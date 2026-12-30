@@ -162,6 +162,11 @@ it("recovers the route difference from a complete daily control without inventin
   // Known west 160, east 150. Unallocated 10 must sit on west.
   expect(closed).toMatchObject({ lower: "60", upper: "60", choice: "test_faster" });
   expect(closed.routes[0]).toMatchObject({ observedContribution: "480", unresolved: 3, refused: 0 });
+  const outside=source([...h.requests.map(r=>({ref:r.caseId,stamp:r.requestedAt})),{ref:"omitted",stamp:at}]);
+  const wider=[source(h.work),source(h.requests),source(h.results),source(days),outside];
+  const pre=compareJourneys(wider,"GBP",[],1).journeys;
+  expect(compareJourneys(wider,"GBP",pre,2).journeys[0]).toMatchObject({
+    choice:"measure",perimeter:{status:"unavailable",frames:[outside.origin.versionId]}});
   expect(run(days,true)).toMatchObject({ lower: "0", upper: "240", choice: "measure" });
   expect(run(days.map(d => ({ ...d, totalContribution: "309.999999999999" }))).choice).toBe("recheck");
   expect(run(days.map(d => ({ ...d, caseIds: [...d.caseIds.slice(1), "substitute"] }))).choice).toBe("recheck");
@@ -376,4 +381,287 @@ it("detects replaced requests even when both lanes keep the same headcount", () 
   const enlarged = [log,renew(register,[...h.requests,...extra,...replacements.map(r => ({ ...r, requestedAt: "2025-05-04T00:00:00Z" }))]),
     renew(witness,[...h.results,...lost,...booked])];
   expect(compareJourneys(enlarged,"GBP",original,3).journeys[0]?.upper).toBe("-60");
+});
+
+function admissionStudy() {
+  const h=history(), initial=[source(h.work),source(h.requests),source(h.results)];
+  const rows=h.requests.map((r,i)=>({batch:r.caseId,group:r.route==="west"?"p":"q",claim:"tag-"+i,
+    date:new Date(Date.parse(r.requestedAt)-1000).toISOString(),cap_gbp:"90"}));
+  // Move the independent scan to the preceding minute on the same day.
+  for (const [i,r] of h.requests.entries()) {
+    r.requestedAt=new Date(Date.parse(r.requestedAt)+60000).toISOString();
+    rows[i]!.date=new Date(Date.parse(r.requestedAt)-60000).toISOString();
+  }
+  initial[1]=source(h.requests);
+  const other=rows.map(r=>({...r,batch:"other-"+r.batch,claim:"out-"+r.claim,cap_gbp:"50"}));
+  const entries=source([...rows,...other]);
+  const books=(up:boolean)=>[...rows.map((r,i)=>({number:r.claim,net_gbp:h.results[i]!.contribution})),
+    ...other.map(r=>({number:r.claim,net_gbp:up||r.group==="q"?"50":"0"}))];
+  const read={step:randomUUID(),reservedMicros:123};
+  const settings={workId:randomUUID(),now:at,until:"2025-06-25T00:00:00Z",locks:new Map(),inspect:()=>read};
+  const core=[...initial,entries];
+  const opening=compareJourneys(core,"GBP",[],1).journeys;
+  const waiting=compareJourneys(core,"GBP",opening,2,settings).journeys;
+  return {initial,opening,entries,other,rows,books,core,waiting,settings};
+}
+
+it("learns an upstream partition, commits a reversal threshold and prices a different register only on a funded step", () => {
+  const {core,books,opening,waiting,settings}=admissionStudy();
+  const pre=waiting[0]!;
+  expect(pre).toMatchObject({choice:"measure",lower:"120",perimeter:{outside:[6,6],matched:12,holdout:4,revision:3,
+    lower:"-180",upper:"420",status:"seek"}});
+  expect(pre.perimeter?.question).toContain("120");
+  for (const up of [false,true]) {
+    const sourceBook=source(books(up).reverse());
+    const view=[sourceBook,...core];
+    const observe=(rev:number,prev:typeof waiting,ctx?:typeof settings) =>
+      JourneyComparison.parse(compareJourneys(view,"GBP",prev,rev,ctx).journeys[0]);
+    expect(observe(2,opening,settings).perimeter?.read).toBeUndefined();
+    expect(observe(3,waiting).choice).toBe("measure");
+    const inspected=observe(3,waiting,settings);
+    expect(inspected).toMatchObject({choice:up?"test_faster":"protect_access",perimeter:{
+      lower:up?"120":"-180",upper:up?"120":"-180",read:settings.inspect(),witnesses:[sourceBook.origin.versionId]}});
+    expect(observe(4,[inspected])).toEqual(inspected);
+    const removed=compareJourneys(core,"GBP",[inspected],5).journeys[0]!;
+    expect(removed).toMatchObject({choice:"measure",perimeter:{status:"seek",lower:"-180"}});
+    expect(JSON.stringify(removed)).not.toContain(sourceBook.origin.versionId);
+    expect(JSON.stringify(inspected)).not.toContain("out-tag");
+  }
+});
+
+it("charges no measurement for an invariant decision and refuses a conflicting or out-of-scope calibration", () => {
+  const {initial,entries,books,rows,other,core,opening,waiting,settings}=admissionStudy();
+  const noCharge={...settings,inspect:()=>{throw Error("Unnecessary measurement");}};
+  const small=source([...rows,...other.map(r=>({...r,cap_gbp:"1"}))]);
+  expect(compareJourneys([...initial,small],"GBP",opening,2,noCharge).journeys[0]).toMatchObject({
+    choice:"test_faster",perimeter:{status:"robust",lower:"114"}});
+  const changed=source([...rows,...other.map(r=>({...r,group:r.group==="p"?"q":"p"}))]);
+  expect(compareJourneys([...core,changed],"GBP",waiting,3,noCharge).journeys[0]?.choice).toBe("measure");
+  const only=source(books(true));
+  for (const book of [{...only,companyId:randomUUID()},{...only,origin:{...only.origin,derivedFrom:[entries.origin.versionId]}}]) {
+    expect(compareJourneys([...core,book],"GBP",waiting,3,noCharge).journeys[0]?.choice).toBe("measure");
+  }
+  const altered=books(true); altered[2]!.net_gbp="17";
+  for (const more of [[source(altered)],[only,source(altered)],[only,source(books(false))]]) {
+    expect(compareJourneys([...core,...more],"GBP",waiting,3,settings).journeys[0]).toMatchObject({
+      choice:"measure",perimeter:{status:"inconclusive"}});
+  }
+});
+
+it("names the most informative physical handoff when a perfect proxy could invert the unregistered group", () => {
+  const {core,rows,other,waiting,settings,books}=admissionStudy();
+  const book=books(false);
+  for (const [i,x] of other.entries()) book[rows.length+i]!.net_gbp=x.group==="p"?"50":"0";
+  const sources=[...core,source(book)];
+  const measured=compareJourneys(sources,"GBP",waiting,3,settings).journeys;
+  expect(measured[0]).toMatchObject({choice:"measure",perimeter:{status:"inconclusive",lower:"420",
+    sensitivity:{lower:"-180",upper:"420",anchored:0,followUp:{row:13,tightensBy:"100"}}}});
+  const scans=[...rows,...other].map(x=>({token:x.claim,at:x.date,station:x.group==="p"?"west":"east"}));
+  const test=(n:number) => {
+    const direct=source(scans.slice(0,rows.length+n));
+    const view=[...sources,direct];
+    const pre=compareJourneys(view,"GBP",measured,4).journeys;
+    return JourneyComparison.parse(compareJourneys(view,"GBP",pre,5,settings).journeys[0]);
+  };
+  expect(test(1).perimeter?.sensitivity?.lower).toBe("-80");
+  const restored=test(other.length);
+  expect(restored).toMatchObject({choice:"test_faster",perimeter:{status:"confirmed",sensitivity:{
+    lower:"420",upper:"420",anchored:12}}});
+  expect(compareJourneys(sources,"GBP",[restored],6).journeys[0]?.choice).toBe("measure");
+  for (const x of scans.slice(rows.length)) x.station=x.station==="west"?"east":"west";
+  expect(test(other.length)).toMatchObject({choice:"measure",perimeter:{status:"ambiguous"}});
+});
+
+it("will not silently forget the checkpoint when the holdout changes, remaining arrivals lose a code or a cap is false",()=>{
+  const {initial,opening,rows,other}=admissionStudy();
+  const all=[...rows,...other];
+  for (const [where,update] of [[10,{group:"unknown"}],[13,{group:"unknown"}],[1,{cap_gbp:"1"}]] as const) {
+    const changed=source(all.map((x,i)=>i===where?{...x,...update}:x));
+    expect(compareJourneys([...initial,changed],"GBP",opening,2).journeys[0]).toMatchObject({
+      choice:"measure",perimeter:{status:"ambiguous",frames:[changed.origin.versionId]}});
+  }
+});
+
+it("keeps a damaged earlier register visible and refuses wrong measures and premature closes",()=>{
+  const {initial,opening,rows,other,core,books,settings,waiting}=admissionStudy();
+  for (const bad of [null,"yesterday",undefined]) {
+    const broken=source([...rows,...other.map((x,i)=>i?x:{...x,date:bad})]);
+    expect(compareJourneys([...initial,broken],"GBP",opening,2).journeys[0]).toMatchObject({
+      choice:"measure",perimeter:{status:"ambiguous"}});
+  }
+  for (const corrupt of [
+    [...rows,...other,rows[0]], [...rows,...other,other[1]],
+    [{...rows[0],extra:"ignored"},...rows.slice(1),...other],
+    [{...rows[0],date:at},...rows.slice(1),...other],
+  ]) {
+    expect(compareJourneys([...initial,source(corrupt)],"GBP",opening,2).journeys[0]?.choice).toBe("measure");
+  }
+  const tax=source(books(true).map(({number,net_gbp})=>({number,tax_gbp:net_gbp})));
+  const denied={...settings,inspect:()=>{throw Error("A different measure cannot settle the question");}};
+  expect(compareJourneys([...core,tax],"GBP",waiting,3,denied).journeys[0]?.choice).toBe("measure");
+  const late=source([...rows,...other.map((r,i)=>!i?{...r,date:"2025-05-03T23:01:00Z"}:r)]);
+  // Move the paired row too, preserving the daily balance.
+  const moved=JSON.parse(late.content);
+  moved[14].date="2025-05-03T23:02:00Z";
+  const list=[...initial,source(moved)];
+  const close=source(books(true));
+  close.origin.asOf="2025-05-03T22:00:00Z";
+  const plan=compareJourneys(list,"GBP",opening,2).journeys;
+  expect(compareJourneys([...list,close],"GBP",plan,3,settings).journeys[0]).toMatchObject({
+    choice:"measure",perimeter:{status:"inconclusive"}});
+  list.at(-1)!.origin.asOf="2025-05-01T00:00:00Z";
+  expect(compareJourneys(list,"GBP",opening,2).journeys[0]?.choice).toBe("measure");
+});
+
+it("recovers the sign from two intersecting closing books, rejects cycles and counts every member once",()=>{
+  const {core,rows,other,opening,settings}=admissionStudy();
+  const stations=source([...rows,...other].map(x=>({port:x.group==="p"?"west":"east",time:x.date,scan:x.claim})));
+  const prefix=[...core,stations];
+  const pre=compareJourneys(prefix,"GBP",opening,2).journeys;
+  const read=(...extra:ActivitySource[])=>JourneyComparison.parse(compareJourneys([...prefix,...extra],"GBP",pre,3,settings).journeys[0]);
+  const ledger=(index:number,up:boolean,cycle=false)=>[0,4,8].flatMap(offset=>{
+    const labels=other.slice(offset,offset+4).map(x=>x.claim);
+    return [
+      {bag:rows.slice(offset,offset+4).map(x=>x.claim),net_gbp:"280"},
+      {bag:cycle?[labels[0],labels[2+index]]:[labels[index]],net_gbp:cycle?"40":up?"35":"10"},
+      {bag:cycle?[labels[1],labels[3-index]]:labels.filter((_,k)=>k!==index),net_gbp:cycle?"40":up?"85":"90"},
+    ];
+  });
+  for (const up of [false,true]) {
+    const a=source(ledger(0,up)),b=source(ledger(1,up).reverse());
+    for (const one of [a,b]) expect(read(one).choice).toBe("measure");
+    const both=read(b,a);
+    expect(both).toMatchObject({choice:up?"test_faster":"protect_access",perimeter:{
+      batches:{intersections:9},lower:up?"180":"-60",upper:up?"180":"-60"}});
+    const stale=compareJourneys([...prefix,a],"GBP",[both],4).journeys[0]!;
+    expect(stale.choice).toBe("measure");
+    expect(JSON.stringify(stale)).not.toContain(b.origin.versionId);
+    const invalid=ledger(1,up);
+    invalid[1]!.bag.push(invalid[2]!.bag[0]!);
+    expect(read(a,source(invalid)).choice).toBe("measure");
+    const changed=ledger(1,up);
+    changed[2]!.net_gbp="99";
+    expect(read(a,source(changed)).choice).toBe("measure");
+  }
+  const first=ledger(0,true,true),second=ledger(1,true,true);
+  expect(read(source(first),source(second)).perimeter?.subtotals).toHaveLength(3);
+  const small=[first,second].map(book=>source(book.map((x,i)=>i%3?{...x,net_gbp:"6"}:x)));
+  const stable=read(...small);
+  expect(stable).toMatchObject({choice:"test_faster",perimeter:{status:"robust",lower:"84",upper:"156"}});
+  expect(stable.perimeter?.subtotals).toBeUndefined();
+  // Each partition alone admits an adverse 75 per day. The two
+  // together force at least 25 onto the faster route each day.
+  const unequal=(book:typeof first,swap=false)=>source(book.map((x,i)=>i%3
+    ? {...x,net_gbp:(i%3===1)!==swap?"25":"50"} : x));
+  for (const one of [unequal(first),unequal(second)]) expect(read(one).choice).toBe("measure");
+  const together=read(unequal(first),unequal(second));
+  expect(together).toMatchObject({choice:"test_faster",perimeter:{status:"robust",lower:"45",upper:"345"}});
+  expect(together.perimeter?.subtotals).toBeUndefined();
+  const opposite=read(unequal(first),unequal(second,true));
+  expect(opposite).toMatchObject({choice:"measure",perimeter:{lower:"-105",upper:"195"}});
+  expect(opposite.perimeter?.subtotals).toHaveLength(3);
+  second[1]!.net_gbp="41";
+  const mismatch=read(source(first),source(second));
+  expect(mismatch.perimeter?.status).toBe("inconclusive");
+  expect(mismatch.perimeter?.subtotals).toBeUndefined();
+  // Equal totals can still require more than one intersection can hold.
+  for (const book of [first,second]) {
+    book[1]!.net_gbp="100";
+    book[2]!.net_gbp="0";
+  }
+  const impossible=read(source(first),source(second));
+  expect(impossible.choice).toBe("measure");
+  expect(impossible.perimeter?.subtotals).toBeUndefined();
+  for (const book of [first,second]) for (const [i,row] of book.entries()) if (i%3) row.net_gbp="0";
+  const forced=read(source(first),source(second));
+  expect(forced.perimeter).toMatchObject({status:"confirmed",lower:"120",upper:"120"});
+  expect(forced.perimeter?.subtotals).toBeUndefined();
+});
+
+it("keeps discovery separate from validation on incomplete upstream and physical registers",()=>{
+  const {initial,rows,other,core,opening,books,settings,waiting}=admissionStudy();
+  const list=[...rows,...other];
+  for (const data of [list.slice(1),list.slice(-13),list.filter((_,i)=>i%2===0),
+      list.map((r,i)=>i%2===0?{...r,date:null}:r)]) {
+    const broken=source(data);
+    const caught=compareJourneys([...initial,broken],"GBP",opening,2).journeys;
+    expect(caught[0]).toMatchObject({choice:"measure",perimeter:{status:"ambiguous"}});
+    expect(compareJourneys(initial,"GBP",caught,3).journeys[0]?.choice).toBe("measure");
+  }
+  const unrelated=source(other.map(r=>({...r,batch:"new-"+r.batch})));
+  expect(compareJourneys([...initial,unrelated],"GBP",opening,2).journeys[0]?.choice).toBe("test_faster");
+  const station=list.map(x=>({port:x.group==="p"?"west":"east",time:x.date,scan:x.claim}));
+  for (const changes of [
+    [{...station[12],memo:"info",port:"east"},...station.slice(0,12)],
+    [...station.slice(0,12),{...station[12],time:"2025-05-01T23:59:59Z"}],
+    [station[13]],
+  ]) {
+    const view=[...core,source(books(true)),source(changes)];
+    expect(compareJourneys(view,"GBP",waiting,3,settings).journeys[0]).toMatchObject({choice:"measure",perimeter:{status:"ambiguous"}});
+  }
+});
+
+it("checks the meaning of every amount before pricing an individual or grouped close",()=>{
+  const {core,books,waiting,settings}=admissionStudy();
+  const valid=books(true).map(x=>({...x,measure:"operating contribution",currency:"GBP"}));
+  const approved=compareJourneys([...core,source(valid)],"GBP",waiting,3,settings).journeys;
+  expect(approved[0]?.choice).toBe("test_faster");
+  const typed=valid.map(({number,net_gbp,measure})=>({number,amount_gbp:net_gbp,measure}));
+  expect(compareJourneys([...core,source(typed)],"GBP",waiting,3,settings).journeys[0]?.choice).toBe("test_faster");
+  const denied={...settings,inspect:()=>{throw Error("No price for an incompatible measure");}};
+  for (const change of [{measure:"inventory_deposit"},{measure:null},{metric:"forecast"},{currency:"EUR"},{other:"gross"}]) {
+    const disputed=valid.map((r,i)=>i===valid.length-1?{...r,...change}:r);
+    for (const group of [false,true]) {
+      const t=source(disputed.map(({number,...x})=>({...x,number:group?[number]:number})));
+      const next=compareJourneys([...core,t],"GBP",approved,4,denied).journeys[0]!;
+      expect(next.choice).toBe("measure");
+      expect(next.perimeter?.read).toBeUndefined();
+    }
+  }
+  const conflict=source(valid.map(x=>({...x,measure:"inventory_deposit"})));
+  expect(compareJourneys([...core,source(valid),conflict],"GBP",approved,4,denied).journeys[0]).toMatchObject({
+    choice:"measure",perimeter:{status:"inconclusive"}});
+});
+
+it("keeps a service-window contradiction visible even when the original assignment is unanimous",()=>{
+  const {core,books,opening,rows,other,settings}=admissionStudy();
+  const scans=[...rows,...other].map(x=>({token:x.claim,at:x.date,door:x.group==="p"?"west":"east"}));
+  const actual=scans.map(x=>({...x,at:new Date(Date.parse(x.at)+3600000).toISOString()}));
+  const early=[...core,source(scans),source(books(true))];
+  const view=[...early,source(actual)];
+  const planned=compareJourneys(view,"GBP",opening,2).journeys;
+  const ok=compareJourneys(view,"GBP",planned,3,settings).journeys;
+  expect(ok[0]).toMatchObject({choice:"test_faster",perimeter:{service:true,read:settings.inspect()}});
+  expect(compareJourneys(early,"GBP",ok,4,settings).journeys[0]?.choice).toBe("measure");
+  for (const changed of [actual.slice(0,-1),actual.map((r,i)=>i===rows.length?{...r,door:"east"}:r),
+    actual.map((r,i)=>i===rows.length?{...r,at:at}:r)]) {
+    const disputed=compareJourneys([...early,source(changed)],"GBP",ok,4,settings).journeys[0];
+    expect(disputed?.choice).toBe("measure");
+    expect(disputed?.perimeter?.read).toBeUndefined();
+  }
+});
+
+it("separates the only unresolved side of each batch using checkpoint positions",()=>{
+  const {core,opening,rows,other,settings}=admissionStudy();
+  const scans=[...rows,...other].map(x=>({token:x.claim,at:x.date,door:x.group==="p"?"west":"east"}));
+  const book=[0,4,8].flatMap(offset=>[
+    {items:rows.slice(offset,offset+4).map(r=>r.claim),contribution_gbp:"280"},
+    {items:other.slice(offset,offset+1).map(r=>r.claim),contribution_gbp:"20"},
+    {items:other.slice(offset+1,offset+4).map(r=>r.claim),contribution_gbp:"80"}]);
+  const view=[...core,source(scans),source(book)];
+  const pre=compareJourneys(view,"GBP",opening,2).journeys;
+  const ask=compareJourneys(view,"GBP",pre,3,settings).journeys;
+  const request=JourneyComparison.parse(ask[0]).perimeter!.splits!;
+  expect(request).toEqual([3,6,9].map((batch,i)=>({batch,positions:[14+4*i]})));
+  for (const value of [0,40]) {
+    const second=book.flatMap((r,i)=>{
+      const split=request.find(p=>p.batch===i+1);
+      if (!split) return [r];
+      const members=split.positions.map(n=>[...rows,...other][n-1]!.claim);
+      return [{items:members,contribution_gbp:String(value)},
+        {items:r.items.filter(x=>!members.includes(x)),contribution_gbp:String(80-value)}];
+    });
+    const answer=compareJourneys([...view,source(second)],"GBP",ask,4,settings).journeys[0];
+    expect(answer).toMatchObject({choice:value?"test_faster":"protect_access",perimeter:{lower:value?"180":"-60"}});
+  }
 });

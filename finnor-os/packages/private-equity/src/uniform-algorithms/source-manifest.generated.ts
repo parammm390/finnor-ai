@@ -160,7 +160,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "sha256": "8a4f7d908b0764de8cd05701dab1f9dcdd7ff41f46c6278fd8e9250784293665"
+      "sha256": "3b665315713dab26c35a7be3edc795af1b27ea7c0114b7da30dc12a6e645818b"
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-cut.ts",
@@ -304,7 +304,7 @@ export default {
     },
     {
       "path": "docs/centropy/capability-coverage.json",
-      "sha256": "742c7fbf076005008b3936f8ae2f2fbcbcab78524b7dc0926a7b02614a67ae48"
+      "sha256": "a0536a6eae63960b97fc0f68f0f36a4d9fd06d1178ed08217932693f2bc632d4"
     },
     {
       "path": "finnor-os/scripts/postx/y5/build-installed.mjs",
@@ -7096,7 +7096,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/advance-mission.ts",
-      "sha256": "c5a4b19afff1b1ddea34a1b7659929dd79932b1b24fef0baa0a8e2e26587951c"
+      "sha256": "71a03e937147b82523637fda70e703e6805efa85cd4be2bcf09cd2d86b835c06"
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-finance.ts",
@@ -7104,7 +7104,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-intake.ts",
-      "sha256": "a226f6ca74730ebb580ed1823c3260dec517cf60847b5e9dac41d14bbf5586bf"
+      "sha256": "86ef4aed6ef58dfc96bf9c1c193f59d3ca25d6526846a8e35830c62aadd0fb17"
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-measures.ts",
@@ -7112,11 +7112,11 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-progress.ts",
-      "sha256": "9f6fe00f89c8b163e24515f23ad85343588bb2cc738b0d80f1ed01dbc167ea8d"
+      "sha256": "55184a4276c22a8012d67c6577023be0873bd7cd6bf5005851f6430c8043be49"
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-research.ts",
-      "sha256": "3bfa641ae9c827d9b0290ca1b6c530bb382519a0a028affd9e9ca90ef8675f69"
+      "sha256": "d85fadbe06a601d1cd85dff4e89da86390b327e3dfa7b6e5d3b0de4962a3e9b1"
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-strategy.ts",
@@ -7124,7 +7124,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/mission-policy.ts",
-      "sha256": "a20d6b354bb4c406bfe192359fc9a6416598e9e3a106098eaa4ea894d824c322"
+      "sha256": "d86513d9372eb1ed196d8bffb8593223063416f2d96685f56781ee2fe612724b"
     },
     {
       "path": "finnor-os/packages/private-equity/src/enterprise-field-programme.ts",
@@ -7140,7 +7140,7 @@ export default {
     },
     {
       "path": "src/components/centropy/thread/MandateProgress.tsx",
-      "sha256": "119944e1b0673bc3ccc566b67d73bc5d18fcfcb138542a1e3be80c7698df637c"
+      "sha256": "b330c75a40a86ff8adba84e06ac03a6a09827809933501fb85a86a29f6f625e9"
     },
     {
       "path": "finnor-os/packages/private-equity/src/mandate-finance.ts",
@@ -7176,11 +7176,11 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-journeys.ts",
-      "sha256": "50cbe4bb41054aa3bfc829f76904dc945222e9cd0b5746e9dbbe125c9ceadd68"
+      "sha256": "5eab887d08d92341f17a3768e5a6336d4326da887df1239fe44ef1c29f36197d"
     },
     {
       "path": "finnor-os/packages/shared-types/src/mission-evidence.ts",
-      "sha256": "4c368bf09385f052724134bd091a20d0b1618006f7342e57de2771147ba4feb5"
+      "sha256": "bbdc3c1fd93738522284c6fdd576aa1d077b8b6d0511979edf1200955151353d"
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-split.ts",
@@ -7301,7 +7301,11 @@ export default {
     {
       "path": "finnor-os/packages/orchestration/src/strategy-shop-notes.ts",
       "sha256": "95e85b38da46e53e7e3a66831f1aec1f28a4258bb004066dea379ab1bbba82b6"
+    },
+    {
+      "path": "finnor-os/packages/orchestration/src/mandate-perimeter.ts",
+      "sha256": "bc51bd7cfdf0be314e0d50d8060b324a3f5d1863ecd97a56045cd001cefc6f26"
     }
   ],
-  "sourceDigest": "aa716eb409fec36e3b4f9feb907f4108f50f11948727c48d264a7fadd56009e2"
+  "sourceDigest": "46569567ffbeff31a52594c6d15e47c686316b25a7673c4a9f56318e273bc770"
 } as const;

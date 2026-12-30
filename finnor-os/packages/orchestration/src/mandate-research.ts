@@ -15,7 +15,8 @@ import { canExerciseAuthorityBatchTx, lockCurrentAuthorityTx } from "../../autho
 import type { TenantContext } from "../../shared-types/src/index";
 import { Instant, type AcceptedMandate, type MissionRecords } from "../../shared-types/src/mandate-v1";
 import { PE_WORLD_ROOT_TYPES } from "../../shared-types/src/private-equity";
-import type { EvidenceCut, Origin } from "../../shared-types/src/mission-evidence";
+import type { InspectionCost } from "./mandate-perimeter";
+import type { EvidenceCut, Origin, Journey } from "../../shared-types/src/mission-evidence";
 import type { MandateRevision, ResearchSignal, StrategyProposal } from "../../shared-types/src/mission-ports";
 import { sha256 } from "../../planning/src/canonical";
 import { largestExposureLoss } from "./mission-allocation";
@@ -82,13 +83,14 @@ export async function worldScanAllowed(client: PoolClient, ctx: TenantContext, m
 // Keep only the newest business snapshot observable at the decision. A late
 // older posting cannot displace it. An expired or moved winner cannot bring a
 // superseded version back. Fetch bodies only after the scoped authority check.
-async function candidates(client: PoolClient, ctx: TenantContext, m: AcceptedMandate) {
+async function candidates(client: PoolClient, ctx: TenantContext, m: AcceptedMandate, sealed: string[]) {
   const root = JSON.stringify([{ type: m.root!.entityType, id: m.root!.entityId }]);
   const { rows: ids } = await client.query<{ source_id: string }>(`
     SELECT DISTINCT c.source_id FROM finnor_os.evidence_chunks c
     JOIN finnor_os.evidence_sources s ON s.tenant_id=c.tenant_id AND s.id=c.source_id
     WHERE c.tenant_id=$1 AND c.scope='tenant' AND s.scope='tenant' AND s.source_type <> 'primary_record'
-      AND c.entity_refs @> $2::jsonb ORDER BY c.source_id LIMIT 4097`, [ctx.tenantId, root]);
+      AND NOT (c.source_id=ANY($3::uuid[]))
+      AND c.entity_refs @> $2::jsonb ORDER BY c.source_id LIMIT 4097`, [ctx.tenantId, root, sealed]);
   if (!ids.length) return [];
   if (ids.length > 4096) return null;
   await lockCurrentAuthorityTx(ctx, client);
@@ -159,9 +161,11 @@ function truncated(): Recall {
 }
 
 export async function recallMissionEvidenceTx(client: PoolClient, ctx: TenantContext, m: AcceptedMandate,
-  head: MandateRevision, profile: MissionRecords | null, recordSplit = false, operatingSources?: OperatingSource[], sealed: string[] = []): Promise<Recall> {
+  head: MandateRevision, profile: MissionRecords | null, recordSplit = false, operatingSources?: OperatingSource[], sealed: string[] = [],
+  inspect?: (journey: Journey) => InspectionCost | undefined): Promise<Recall> {
   if (!m.root || ctx.tenantId !== m.tenantId) return empty();
-  const rows = (await candidates(client, ctx, m))?.filter(row => !sealed.includes(row.source_id));
+  // Exclude reserved experiments before limits and availability checks.
+  const rows = await candidates(client, ctx, m, sealed);
   if (!rows) return truncated();
   const origins = new Map<string, Origin>();
   const companies = new Map<string, string>();
@@ -267,8 +271,13 @@ export async function recallMissionEvidenceTx(client: PoolClient, ctx: TenantCon
     // Do not load old evidence bodies, customer keys, amounts or choices.
     const companiesInView = [...new Set(activity.map(a => a.companyId))];
     const required = await client.query<{ company: string; process: string; route: string; minimum: number; sources: string[];
-      admissions: IntakeGuard["admissions"] | null }>(`
+      roster: string | null; checkpoint: boolean | null; assignment: boolean | null; service: boolean | null; admissions: IntakeGuard["admissions"] | null }>(`
       SELECT j->>'companyId' AS company, j->>'process' AS process, lane->>'route' AS route,
+        bool_or(jsonb_array_length(j#>'{perimeter,frames}')>0) AS checkpoint,
+        bool_or(jsonb_array_length(j#>'{perimeter,anchors}')>0) AS assignment,
+        bool_or(j#>>'{perimeter,service}'='true') AS service,
+        (array_agg(j#>>'{perimeter,roster}' ORDER BY r.revision DESC)
+          FILTER (WHERE j#>>'{perimeter,roster}' IS NOT NULL))[1] AS roster,
         max((lane->>'arrivals')::int) AS minimum, array_agg(DISTINCT o->>'sourceId') AS sources,
         (array_agg(j->'admissions' ORDER BY r.revision DESC) FILTER (WHERE j->'admissions' IS NOT NULL))[1] AS admissions
       FROM finnor_os.work_mandate_revisions r
@@ -281,6 +290,10 @@ export async function recallMissionEvidenceTx(client: PoolClient, ctx: TenantCon
     for (const r of required.rows) {
       const key = r.company + "/" + r.process;
       const prior: IntakeGuard = intake.get(key) ?? { sources: [], minimum: new Map<string, number>() };
+      if (r.roster) prior.roster = r.roster;
+      if (r.checkpoint) prior.checkpoint = true;
+      if (r.assignment) prior.assignment = true;
+      if (r.service) prior.service = true;
       if (r.admissions) prior.admissions = r.admissions;
       prior.sources = [...new Set([...prior.sources, ...r.sources])];
       prior.minimum.set(r.route, r.minimum);
@@ -308,11 +321,12 @@ export async function recallMissionEvidenceTx(client: PoolClient, ctx: TenantCon
   const until = [m.grant.controllerDeadline, m.period?.endAt, ...(m.basis?.commitments?.map(c => c.dueAt) ?? [])]
     .filter((d): d is string => !!d).reduce((a,b) => Date.parse(a) < Date.parse(b) ? a : b);
   const comparison = compareJourneys(activity, m.reportingCurrency, previous, head.revision, {
-    workId: m.workId, now: rows[0]?.checked_at.toISOString() ?? head.observedAt, until, locks, intake,
+    workId: m.workId, now: rows[0]?.checked_at.toISOString() ?? head.observedAt, until, locks, intake, inspect,
     draw: recordSplit ? () => randomInt(2) === 1 : undefined,
   });
   if (comparison.limited || research.length > 8) return truncated();
   for (const j of comparison.journeys) {
+    if (j.perimeter) for (const version of [...j.perimeter.frames,...j.perimeter.witnesses,...j.perimeter.anchors ?? []]) used.add(version);
     if (j.split?.plan) next = Math.min(next, Date.parse(j.split.plan.until), Date.parse(until));
     for (const id of [...j.tickets, ...j.registers, ...j.outcomes, ...j.controls ?? [], ...j.disputed ?? [],
       ...j.split?.queues ?? [], ...j.split?.dispatches ?? [], ...j.split?.returns ?? []]) used.add(id);

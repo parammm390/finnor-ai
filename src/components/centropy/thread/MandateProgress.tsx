@@ -121,6 +121,7 @@ export function MandateProgress({ value, compact = false }: { value: NonNullable
     {value.fieldEvidence?.journeys.map(journey => {
       const [fast, other] = journey.routes
       const forecast = journey.forecast
+      const audit = journey.perimeter
       const split = journey.split
       const result = split?.result
       const choice = {
@@ -136,6 +137,38 @@ export function MandateProgress({ value, compact = false }: { value: NonNullable
         {journey.lower !== null && <p>Contribution difference across recorded arrivals · {money(journey.lower)}
           {journey.lower !== journey.upper && <> to {money(journey.upper)}</>}.
           {journey.latestBlock !== null && <> Latest matched day · {money(journey.latestBlock)}.</>}</p>}
+        {audit && audit.matched > 0 && <section aria-label="Before intake">
+          <strong>{audit.outside[0] + audit.outside[1]} earlier arrivals missing from intake</strong>
+          <p>{fast.route} · {audit.outside[0]} missing. {other.route} · {audit.outside[1]} missing.
+            A separate checkpoint matched {audit.matched} registered requests, including {audit.holdout} on the final day.</p>
+          {audit.lower === null || audit.upper === null
+            ? <p>Contribution outside the register has no verified two-sided limit.</p>
+            : <p>Difference including earlier arrivals · {money(audit.lower)}
+              {audit.lower !== audit.upper && <> to {money(audit.upper)}</>}.</p>}
+          {audit.question !== journey.reason && <p>{audit.question}</p>}
+          {audit.service && <p>A separate route record covers the service window. Check any disagreement before using the original assignment.</p>}
+          {audit.splits && <details>
+            <summary>Which arrivals to total together</summary>
+            <p>Starting register {audit.frames[0]}. Closing book {audit.witnesses[0]}. Count rows from one.</p>
+            {audit.splits.map(x => <p key={x.batch}>
+              For closing row {x.batch}, total starting rows {x.positions.join(", ")} together.</p>)}
+          </details>}
+          {audit.subtotals && <details>
+            <summary>Which closing batches to check</summary>
+            <p>First book {audit.witnesses[0]}. Second book {audit.witnesses[1]}.</p>
+            {audit.subtotals.map(x => <p key={x.first + "/" + x.second}>
+              First book row {x.first} and second book row {x.second} share {x.members} arrivals. Obtain a total for that intersection.</p>)}
+          </details>}
+          {audit.batches && <p>{audit.batches.columns.length} closing {audit.batches.columns.length === 1 ? "book" : "books"} reconciled
+            across {audit.batches.intersections} groups. Individual amounts remain unknown.</p>}
+          {audit.sensitivity && <p>{audit.batches ? "Allowing unverified routes to vary gives an outer range of" :
+            "Keeping each day’s group sizes fixed, changing unverified routes allows"}{" "} {money(audit.sensitivity.lower)}
+            {" to "}{money(audit.sensitivity.upper)}. Separate route records agree on {audit.sensitivity.anchored} omitted arrivals.
+            {audit.sensitivity.followUp && <> Verify row {audit.sensitivity.followUp.row} of the checkpoint first.
+              Confirmation would tighten the adverse bound by {money(audit.sensitivity.followUp.tightensBy)}.</>}</p>}
+          <p>The calculation assumes the same assignment rule before enrollment.
+            A policy change or shared reporting error can invalidate that link.</p>
+        </section>}
         {journey.quoteSensitivity && journey.quoteSensitivity !== "0" && <p>Range widened by {money(journey.quoteSensitivity)} each way.
           This assumes each unit of difference in quoted value can shift contribution by at most one unit.</p>}
         {journey.staffing && <p>For the same operator, UTC day and quote, {fast.route} performed better in {journey.staffing.better} groups,
@@ -164,6 +197,12 @@ export function MandateProgress({ value, compact = false }: { value: NonNullable
             <p>Refusals by original assignment · {result.refused[0]} / {result.refused[1]}.
               Lost to competitors · {result.lostToRival[0]} / {result.lostToRival[1]}.</p>
           </>}
+          {audit?.columns && <p>Checkpoint test · revision {audit.revision}. In sorted field order, identity, group and time occupy columns {audit.columns.join(", ")}.
+            {audit.projection && <> Closing check · checkpoint column {audit.projection[0]} links to column {audit.projection[1]}.
+              The contribution is in column {audit.projection[2]}.</>}
+            {audit.read && <> The check used worker step {audit.read.step}, with {audit.read.reservedMicros} estimated cost micros reserved.</>}</p>}
+          {audit?.batches?.columns.map((cols,i) => <p key={i}>Closing book {audit.witnesses[i]} · checkpoint column {cols[0]}
+            {" "}links to the batch listed in column {cols[1]}. Column {cols[2]} holds the total.</p>)}
           <p>Only recorded arrivals are covered. Bounds assume each outcome lies between zero and its quote.
             Staff assignment and changes in demand can explain the difference. Causation, cash and incremental profit remain unverified.</p>
           {journey.routes.map(route => <p key={route.route}>{route.route} · {route.tickets} tickets · {route.operators} recorded operators
@@ -173,6 +212,8 @@ export function MandateProgress({ value, compact = false }: { value: NonNullable
           <p>Company {journey.companyId} · events from {journey.firstEvent} to {journey.lastEvent}. For the current owner of this Work only.</p>
           {value.fieldEvidence?.origins.map(ref => {
             const kind = journey.tickets.includes(ref.versionId) ? "Service" : journey.registers.includes(ref.versionId) ? "Intake"
+              : audit?.frames.includes(ref.versionId) ? "Before intake" : audit?.witnesses.includes(ref.versionId) ? "Closing check"
+              : audit?.anchors?.includes(ref.versionId) ? "Route check"
               : journey.outcomes.includes(ref.versionId) ? "Outcome" : journey.disputed?.includes(ref.versionId) ? "Disputed"
               : journey.controls?.includes(ref.versionId) ? "Daily control" : split?.queues.includes(ref.versionId) ? "Roster"
               : split?.dispatches.includes(ref.versionId) ? "Dispatch" : split?.returns.includes(ref.versionId) ? "Closing record" : null

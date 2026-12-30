@@ -139,7 +139,11 @@ export async function advanceMission(ctx: TenantContext, claimed: MissionLoop, s
     if (!head || head.current.generation !== loop.revision || head.current.mandate.loopId !== loop.id)
       throw new Error("Missing accepted mandate revision");
     const prior = head.current;
-    const inspect = await inspectMissionTx(client, ctx, prior, undefined, true);
+    const funded = step.budgetReservationKind === "check" && Number(step.estimatedCostReservationMicros) > 0 &&
+      loop.reservedEstimatedCostMicros <= loop.maxEstimatedCostMicros;
+    const inspect = await inspectMissionTx(client, ctx, prior, undefined, true, funded &&
+      loop.queryCount < loop.maxQueries && loop.stepCount + 3 < loop.maxSteps
+      ? {step: step.id, reservedMicros: Number(step.estimatedCostReservationMicros)} : undefined);
     const { current: r, profile, canQueryWorld: readable } = inspect;
     const now = new Date(), root = r.mandate.root;
     const changed = prior.evidenceDigest !== r.evidenceDigest || expiredDuringAttempt(prior, now);
@@ -150,8 +154,6 @@ export async function advanceMission(ctx: TenantContext, claimed: MissionLoop, s
     // Reopen the funded comparison once before the start window closes.
     // A delayed delivery past the cutoff takes the normal invalidation path.
     const stage = changed ? "observe" : noticeDue(prior, now) ? "challenge" : prior.next.kind;
-    const funded = step.budgetReservationKind === "check" && Number(step.estimatedCostReservationMicros) > 0 &&
-      loop.reservedEstimatedCostMicros <= loop.maxEstimatedCostMicros;
     const studies = funded ? inspect.studies : [];
     if (changed && prior.next.kind !== "observe") {
       // Discard any plan prepared under an obsolete material snapshot. An
