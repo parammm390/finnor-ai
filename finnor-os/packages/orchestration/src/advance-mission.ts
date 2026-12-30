@@ -373,11 +373,12 @@ export async function recoverMissionSignals(tenantId: string, wake: Wake) {
         eq(workObjectiveLoops.id, loop.id))).returning();
       await transitionWorkTx(db, tenantId, workId, "executing", loop.state === "completed" ? "mandate_credit_withdrawn" : "mandate_evidence_changed",
         { objectiveLoopId: loop.id }, { finalOutcome: null });
-      await client.query(`UPDATE finnor_os.jobs SET run_at=now() WHERE tenant_id=$1 AND type='run_objective_iteration'
+      const moved = await client.query(`UPDATE finnor_os.jobs SET run_at=now() WHERE tenant_id=$1 AND type='run_objective_iteration'
         AND status='queued' AND payload->>'objectiveLoopId'=$2 AND payload->>'expectedRevision'=$3
-        AND payload->>'expectedStepNumber'=$4 AND run_at>now()`, [tenantId, loop.id, String(loop.revision), String(loop.stepCount + 1)]);
-      await wake(db, updated!, new Date(), workId);
-      return true;
+        AND payload->>'expectedStepNumber'=$4 AND run_at>now()
+        AND payload->>'tenantId'=$1::uuid::text AND payload->>'workId'=$5`,
+        [tenantId, loop.id, String(loop.revision), String(loop.stepCount + 1), workId]);
+      return await wake(db, updated!, new Date(), workId) || Boolean(moved.rowCount);
     });
     if (changed) count++;
   }
