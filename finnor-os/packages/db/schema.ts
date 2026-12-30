@@ -1783,6 +1783,7 @@ export const learningObservations = pgTable(
     unique("learning_observations_tenant_id_id_key").on(t.tenantId, t.id),
     unique("learning_observations_assignment_key").on(t.workforceAssignmentId),
     unique("learning_observations_tenant_hash_key").on(t.tenantId, t.observationHash),
+    index("learning_observations_tenant_recent_idx").on(t.tenantId, t.occurredAt.desc(), t.id.desc()),
     index("learning_observations_metric_slice_idx").on(t.tenantId, t.agentRevisionId, t.capability, t.nodeKind, t.contextClass, t.occurredAt),
   ],
 );

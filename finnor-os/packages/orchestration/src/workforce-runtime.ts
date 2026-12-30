@@ -134,27 +134,31 @@ export async function completionCheckReady(tenantId: string, tx?: Db) {
 
 export const MISSING_COMPLETION_CHECK = "This Work needs an active verifier with check:objective_success. Ask a workspace owner to enable completion checks, then continue this Work.";
 
-function observationShape(row: typeof learningObservations.$inferSelect): LearningObservation {
-  return {
-    id: row.id,
-    tenantId: row.tenantId,
-    agentProfileId: row.agentProfileId,
-    agentRevisionId: row.agentRevisionId,
-    workforceAssignmentId: row.workforceAssignmentId,
-    capability: row.capability,
-    nodeKind: row.nodeKind,
-    contextClass: row.contextClass,
-    workId: row.workId,
-    planRevisionId: row.planRevisionId,
-    planNodeId: row.planNodeId,
-    outcomeClass: row.outcomeClass,
-    verified: row.verified,
-    sourceRefs: row.sourceRefs as LearningObservation["sourceRefs"],
-    contextFeatures: row.contextFeatures as LearningObservation["contextFeatures"],
-    measuredMetrics: row.measuredMetrics as LearningObservation["measuredMetrics"],
-    occurredAt: row.occurredAt.toISOString(),
-    observationHash: row.observationHash,
-  };
+async function routingMetrics(db: Db, boundary: PlanExecutionBoundary, contextClass: string, revisionIds: string[]) {
+  // Keep the evidence horizon tenant-wide. Filtering first would let rarely
+  // used capabilities reach back beyond the last 2,000 observed assignments.
+  const recent = db.select().from(learningObservations)
+    .where(eq(learningObservations.tenantId, boundary.tenantId))
+    .orderBy(desc(learningObservations.occurredAt), desc(learningObservations.id))
+    .limit(2_000).as("recent");
+  const evidence = await db.select({
+    agentProfileId: recent.agentProfileId,
+    agentRevisionId: recent.agentRevisionId,
+    capability: recent.capability,
+    nodeKind: recent.nodeKind,
+    contextClass: recent.contextClass,
+    outcomeClass: recent.outcomeClass,
+    verified: recent.verified,
+    sourceRefs: sql<LearningObservation["sourceRefs"]>`${recent.sourceRefs}`,
+    measuredMetrics: sql<LearningObservation["measuredMetrics"]>`${recent.measuredMetrics}`,
+  }).from(recent).where(and(
+    inArray(recent.agentRevisionId, revisionIds),
+    eq(recent.capability, boundary.capability),
+    eq(recent.nodeKind, boundary.nodeKind),
+    eq(recent.contextClass, contextClass),
+    eq(recent.verified, true),
+  )).orderBy(desc(recent.occurredAt), desc(recent.id));
+  return new Map(computeLearningMetrics(evidence).map(metric => [metric.agentRevisionId, metric]));
 }
 
 export interface ConfigureAgentProfileInput {
@@ -418,7 +422,7 @@ export async function requestWorkforceAssignment(params: {
         .for("update");
     }
     const learningIds = profiles.map((row) => row.revision.learningRevisionId).filter((id): id is string => Boolean(id));
-    const [loadRows, profileUsageRows, observationRows, previousRows, historyRows, promotedLearningRows] = await Promise.all([
+    const [loadRows, profileUsageRows, historyRows, promotedLearningRows] = await Promise.all([
       db.select({ agentProfileId: workforceAssignments.agentProfileId, count: sql<number>`count(*)::int` }).from(workforceAssignments)
         .innerJoin(works, and(eq(works.tenantId, workforceAssignments.tenantId), eq(works.id, workforceAssignments.workId)))
         .where(and(eq(workforceAssignments.tenantId, params.tenantId),
@@ -432,13 +436,12 @@ export async function requestWorkforceAssignment(params: {
       }).from(workforceAssignments).where(and(
         eq(workforceAssignments.tenantId, params.tenantId), eq(workforceAssignments.workId, params.workId),
       )).groupBy(workforceAssignments.agentProfileId),
-      db.select().from(learningObservations).where(eq(learningObservations.tenantId, params.tenantId))
-        .orderBy(desc(learningObservations.occurredAt)).limit(2_000),
-      db.select().from(workforceAssignments).where(and(eq(workforceAssignments.tenantId, params.tenantId), eq(workforceAssignments.planRevisionId, params.planRevisionId), eq(workforceAssignments.planNodeId, params.node.id)))
-        .orderBy(desc(workforceAssignments.createdAt)).limit(1),
-      db.select({ agentProfileId: workforceAssignments.agentProfileId, state: workforceAssignments.state, failure: workforceAssignments.failure })
+      db.select({
+        id: workforceAssignments.id, agentProfileId: workforceAssignments.agentProfileId, state: workforceAssignments.state,
+        failure: workforceAssignments.failure, reassignmentReason: workforceAssignments.reassignmentReason,
+      })
         .from(workforceAssignments).where(and(eq(workforceAssignments.tenantId, params.tenantId), eq(workforceAssignments.planRevisionId, params.planRevisionId), eq(workforceAssignments.planNodeId, params.node.id)))
-        .orderBy(desc(workforceAssignments.createdAt)).limit(100),
+        .orderBy(desc(workforceAssignments.createdAt), desc(workforceAssignments.id)).limit(100),
       learningIds.length > 0
         ? db.select().from(learningRevisions).where(and(eq(learningRevisions.tenantId, params.tenantId), inArray(learningRevisions.id, learningIds)))
         : Promise.resolve([]),
@@ -447,7 +450,6 @@ export async function requestWorkforceAssignment(params: {
     const profileUsage = new Map(profileUsageRows.map((row) => [row.agentProfileId, row]));
     const snapshot = plan.planningSnapshot as PlanningWorldSnapshot;
     const contextClass = `${typeof snapshot.verticalKey === "string" ? snapshot.verticalKey : "unknown"}:${params.node.kind}`;
-    const metrics = computeLearningMetrics(observationRows.map(observationShape));
     const promotedLearning = new Map(promotedLearningRows.map((row) => [row.id, row.guidance as { routingPreferences?: Record<string, number> }]));
     const repeatedFailures = new Map<string, number>();
     for (const row of historyRows) {
@@ -459,7 +461,6 @@ export async function requestWorkforceAssignment(params: {
     }
     const candidates: WorkforceCandidate[] = profiles.map(({ profile, revision }) => {
       const shapedRevision = revisionShape(revision);
-      const metric = metrics.find((item) => item.agentRevisionId === revision.id && item.capability === capability && item.nodeKind === params.node.kind && item.contextClass === contextClass) ?? null;
       return {
         profile: profileShape(profile),
         revision: shapedRevision,
@@ -486,7 +487,7 @@ export async function requestWorkforceAssignment(params: {
           maxKnownCostUsd: null,
           maxKnownTokens: null,
         },
-        metric,
+        metric: null,
         routeAvailable: routeAvailable(shapedRevision.modelRoute),
         repeatedWorkerFailures: repeatedFailures.get(profile.id) ?? 0,
         promotedRoutingPreference: shapedRevision.learningRevisionId
@@ -523,16 +524,24 @@ export async function requestWorkforceAssignment(params: {
       }
     }
     const evaluations = candidates.map((candidate) => ({ candidate, eligibility: evaluateAssignmentEligibility(boundary, candidate) }));
-    const immediatelyAvailable = rankEligibleWorkers(boundary, candidates);
+    const available = evaluations.filter(({ eligibility }) => eligibility.eligible);
     const capacityOnly = evaluations.filter(({ eligibility }) =>
       eligibility.reasons.length === 1 && eligibility.reasons[0] === "CONCURRENCY_LIMIT_REACHED");
+    // Replaying a valid assignment requires only hard checks. For a new
+    // assignment score only the workers that can participate in this ranking.
+    const contenders = available.length ? available : capacityOnly;
+    if (contenders.length) {
+      const metrics = await routingMetrics(db, boundary, contextClass, contenders.map(({ candidate }) => candidate.revision.id));
+      for (const { candidate } of contenders) candidate.metric = metrics.get(candidate.revision.id) ?? null;
+    }
     // A saturated profile can own a queued assignment. Capacity is a temporary
     // physical claim constraint, not a terminal decision about the Work.
-    const ranked = immediatelyAvailable.length ? immediatelyAvailable : rankEligibleWorkers(boundary, capacityOnly.map(
-      ({ candidate }) => ({ ...candidate, currentLoad: 0 }),
-    )).map(item => ({
-      ...item, score: { ...item.score, currentLoad: loads.get(item.candidate.profile.id) ?? 0 },
-    })).sort((left, right) => compareAssignmentScores(left.score, right.score));
+    const ranked = available.length
+      ? rankEligibleWorkers(boundary, available.map(({ candidate }) => candidate))
+      : rankEligibleWorkers(boundary, capacityOnly.map(({ candidate }) => ({ ...candidate, currentLoad: 0 })))
+        .map(item => ({
+          ...item, score: { ...item.score, currentLoad: loads.get(item.candidate.profile.id) ?? 0 },
+        })).sort((left, right) => compareAssignmentScores(left.score, right.score));
     if (ranked.length === 0) {
       const ineligibility = Object.fromEntries(evaluations.map(({ candidate, eligibility }) => [candidate.profile.id, eligibility.reasons]));
       return {
@@ -542,7 +551,7 @@ export async function requestWorkforceAssignment(params: {
       };
     }
     const winner = ranked[0]!;
-    const previous = previousRows[0];
+    const previous = historyRows[0];
     const [assignment] = await db.insert(workforceAssignments).values({
       tenantId: params.tenantId,
       workId: params.workId,
