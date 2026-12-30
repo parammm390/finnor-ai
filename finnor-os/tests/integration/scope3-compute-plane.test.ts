@@ -966,6 +966,27 @@ describe.skipIf(!available || process.env.FINNOR_SCOPE3_CERTIFICATION !== "1")("
     expect(await worker.tick()).toBe(false);
   });
 
+  it("honors a disabled optional resource and never renews any part of a revoked lease set", async () => {
+    const key = "model:local:"+randomUUID();
+    await getPool().query(`INSERT INTO compute_resource_policies
+      (resource_key,capacity,per_tenant_capacity,interactive_reserve,lease_seconds,source)
+      VALUES ($1,2,1,0,120,'scope3')`, [key]);
+    const input = { resourceKeys: ["model:global",key], requiredResourceKeys: ["model:global"],
+      tenantId: SEED_TENANT_ID, workloadClass: "INTERACTIVE" as const, ownerId: "scope3:"+randomUUID() };
+    const leases = await acquireComputeResourceLeases(input);
+    try {
+      await getPool().query("UPDATE compute_resource_policies SET enabled=false WHERE resource_key=$1", [key]);
+      expect(await renewComputeResourceLeases(leases)).toBe(false);
+      await expect(acquireComputeResourceLeases(input)).rejects.toThrow(/disabled/);
+      const renewed = await getPool().query("SELECT id FROM compute_resource_leases WHERE owner_id=$1 AND heartbeat_at<>acquired_at", [input.ownerId]);
+      expect(renewed.rowCount).toBe(0);
+    } finally {
+      await releaseComputeResourceLeases(leases, "scope3");
+      await getPool().query("DELETE FROM compute_resource_leases WHERE owner_id=$1", [input.ownerId]);
+      await getPool().query("DELETE FROM compute_resource_policies WHERE resource_key=$1", [key]);
+    }
+  });
+
   it("globally fences configured provider permits and recovers a crashed holder after expiry", async () => {
     await getPool().query(
       `UPDATE compute_resource_policies SET capacity=1,per_tenant_capacity=1,interactive_reserve=0,lease_seconds=15

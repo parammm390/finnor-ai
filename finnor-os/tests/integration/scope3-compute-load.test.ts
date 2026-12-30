@@ -203,7 +203,7 @@ describe.skipIf(!available || process.env.FINNOR_SCOPE3_CERTIFICATION !== "1")("
     const measured = { queuedJobs: JOB_COUNT + 1,
       insertionMs: metricStarted - insertedAt, metricMs, fourClassClaimMs: claimMs,
       claimPlans, sseConnections: 30, sseHealthP95Ms,
-      backend: "embedded-postgres", liveAwsCertified: false };
+      backend: process.env.FINNOR_SCOPE3_LOAD_BACKEND === "container-postgres" ? "container-postgres" : "embedded-postgres", liveAwsCertified: false };
     if (!process.env.FINNOR_SCOPE3_LOAD_EVIDENCE_FILE) {
       throw new Error("The dedicated load runner did not provide an evidence path");
     }
