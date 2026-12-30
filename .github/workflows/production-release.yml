@@ -96,6 +96,7 @@ jobs:
         timeout-minutes: 5
         with:
           node-version: 22.22.3
+          package-manager-cache: false
       - name: Verify actual SHA and exact committed marker or verified absence
         id: select
         env:
@@ -232,10 +233,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 22.22.3
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            finnor-os/package-lock.json
+          package-manager-cache: false
       - name: Verify the live WorkOS redirect and production Supabase project
         run: node scripts/release/verify-production-browser-auth.mjs >> "$GITHUB_ENV"
       - name: Install locked frontend and workspace dependencies
@@ -295,8 +293,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 22.22.3
-          cache: npm
-          cache-dependency-path: finnor-os/package-lock.json
+          package-manager-cache: false
 
       - name: Verify exact merged runtime source
         run: |
@@ -336,10 +333,13 @@ jobs:
       - name: Set up pinned QEMU for ARM64 image stages
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1
         with:
+          cache-image: false
           platforms: arm64
 
       - name: Set up pinned cached image builder
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+        with:
+          cache-binary: false
 
       - name: Check Docker build definition before compiling
         run: docker buildx build --check --file finnor-os/Dockerfile.worker .
@@ -365,7 +365,7 @@ jobs:
             type=gha,scope=finnor-worker-r2-${{ runner.arch }}
             type=gha,scope=finnor-worker-capabilities-${{ runner.arch }}
             type=gha,scope=finnor-worker-dependencies-${{ runner.arch }}
-          cache-to: type=gha,mode=max,scope=finnor-worker-${{ runner.arch }}
+          cache-to: ${{ github.ref == 'refs/heads/main' && format('type=gha,mode=max,scope=finnor-worker-{0}', runner.arch) || '' }}
 
       - name: Build and smoke-test exact worker image without production credentials
         run: bash scripts/release/smoke-worker-image.sh
@@ -437,6 +437,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 22.22.3
+          package-manager-cache: false
         env:
           ACTIONS_ID_TOKEN_REQUEST_TOKEN: ""
           ACTIONS_ID_TOKEN_REQUEST_URL: ""
@@ -524,6 +525,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 22.22.3
+          package-manager-cache: false
         env:
           ACTIONS_ID_TOKEN_REQUEST_TOKEN: ""
           ACTIONS_ID_TOKEN_REQUEST_URL: ""
@@ -637,10 +639,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 22.22.3
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            finnor-os/package-lock.json
+          package-manager-cache: false
         env:
           ACTIONS_ID_TOKEN_REQUEST_TOKEN: ""
           ACTIONS_ID_TOKEN_REQUEST_URL: ""
@@ -1074,6 +1073,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 22.22.3
+          package-manager-cache: false
         env:
           ACTIONS_ID_TOKEN_REQUEST_TOKEN: ""
           ACTIONS_ID_TOKEN_REQUEST_URL: ""

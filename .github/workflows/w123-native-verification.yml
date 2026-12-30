@@ -33,8 +33,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 22.22.3
-          cache: npm
-          cache-dependency-path: finnor-os/package-lock.json
+          package-manager-cache: false
       - run: npm ci --no-audit --no-fund
       - name: Reproduce original kernel escape and verify the repaired policy
         run: node scripts/s6/compare-linux-policy-e2e.mjs "$RUNNER_TEMP/w123-kernel-comparison"
@@ -77,8 +76,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 22.22.3
-          cache: npm
-          cache-dependency-path: finnor-os/package-lock.json
+          package-manager-cache: false
       - run: npm ci --no-audit --no-fund
       - name: Exercise isolated reader roles through the actual PostgreSQL policies
         run: node --max-old-space-size=2048 node_modules/typescript/bin/tsc -p scripts/v3/tsconfig.reader-privacy.json

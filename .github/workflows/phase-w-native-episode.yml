@@ -45,6 +45,7 @@ jobs:
         timeout-minutes: 5
         with:
           node-version: 22.22.3
+          package-manager-cache: false
       - name: Install both locked workspaces
         run: bash scripts/release/ci-install-workspaces.sh
         timeout-minutes: 5

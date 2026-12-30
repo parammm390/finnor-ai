@@ -45,8 +45,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 22.22.3
-          cache: npm
-          cache-dependency-path: finnor-os/package-lock.json
+          package-manager-cache: false
       - run: npm ci --no-audit --no-fund
       - name: Apply all migrations as the Supabase-shaped owner
         env:
@@ -117,10 +116,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 22.22.3
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            finnor-os/package-lock.json
+          package-manager-cache: false
       - name: Install both locked workspaces
         run: bash scripts/release/ci-install-workspaces.sh
       - name: Install and verify Chromium for the mounted transport test
@@ -184,10 +180,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 22.22.3
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            finnor-os/package-lock.json
+          package-manager-cache: false
       - name: Install both locked workspaces
         run: bash scripts/release/ci-install-workspaces.sh
       - name: Run actual public processes without hosted credentials
@@ -221,10 +214,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 22.22.3
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            finnor-os/package-lock.json
+          package-manager-cache: false
       - name: Install both locked workspaces
         run: bash scripts/release/ci-install-workspaces.sh
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
@@ -267,10 +257,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 22.22.3
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            finnor-os/package-lock.json
+          package-manager-cache: false
       - name: Verify durable API artifact handoff
         run: node --test scripts/release/api-artifact.e2e.test.mjs
       - name: Build every production artifact and exercise the actual compiled API
@@ -316,8 +303,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 22.22.3
-          cache: npm
-          cache-dependency-path: finnor-os/package-lock.json
+          package-manager-cache: false
       - run: npm ci --prefix finnor-os
       - name: Derive exact worker smoke metadata
         run: |
@@ -352,10 +338,12 @@ jobs:
       - name: Set up pinned QEMU for ARM64 image stages
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1
         with:
+          cache-image: false
           platforms: arm64
       - name: Set up pinned cached image builder
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
         with:
+          cache-binary: false
           # Still remove the builder and its credentials. The disposable PR VM owns the layer volume.
           keep-state: ${{ github.event_name == 'pull_request' && runner.environment == 'github-hosted' }}
       - name: Check Docker build definition before compiling
@@ -380,7 +368,7 @@ jobs:
             type=gha,scope=finnor-worker-r2-${{ runner.arch }}
             type=gha,scope=finnor-worker-capabilities-${{ runner.arch }}
             type=gha,scope=finnor-worker-dependencies-${{ runner.arch }}
-          cache-to: ${{ github.event_name != 'pull_request' && format('type=gha,mode=max,scope=finnor-worker-{0}', runner.arch) || '' }}
+          cache-to: ${{ github.ref == 'refs/heads/main' && format('type=gha,mode=max,scope=finnor-worker-{0}', runner.arch) || '' }}
       - name: Build and smoke-test exact worker image without production credentials
         run: bash scripts/release/smoke-worker-image.sh
         env:
@@ -432,8 +420,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 22.22.3
-          cache: npm
-          cache-dependency-path: finnor-os/package-lock.json
+          package-manager-cache: false
       - run: npm ci
       - name: Verify ordinary Linux kernel policy against controlled native attacks
         if: ${{ matrix.shard == 1 }}
@@ -548,8 +535,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 22.22.3
-          cache: npm
-          cache-dependency-path: finnor-os/package-lock.json
+          package-manager-cache: false
       - run: npm ci --no-audit --no-fund
       - name: Prepare and verify the pinned S3 and S5 numerical backend
         run: |
@@ -611,10 +597,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 22.22.3
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            finnor-os/package-lock.json
+          package-manager-cache: false
       - name: Install both locked workspaces
         run: bash scripts/release/ci-install-workspaces.sh
         working-directory: .
@@ -685,10 +668,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 22.22.3
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            finnor-os/package-lock.json
+          package-manager-cache: false
       - name: Install both locked workspaces
         run: bash scripts/release/ci-install-workspaces.sh
       - run: npm run centropy:manifest:check

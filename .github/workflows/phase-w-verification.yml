@@ -27,6 +27,7 @@ jobs:
         timeout-minutes: 5
         with:
           node-version: 22.22.3
+          package-manager-cache: false
       - name: Acquire exact root dependencies
         timeout-minutes: 5
         run: npm ci --no-audit --no-fund
