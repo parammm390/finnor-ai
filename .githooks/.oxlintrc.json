@@ -1,0 +1,4 @@
+{
+  "categories": { "correctness": "error" },
+  "rules": { "no-debugger": "error", "no-constant-condition": "error" }
+}
