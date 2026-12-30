@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { createNativeOwnerDatabase } from "../s7/native-owner-database.mjs";
 
 const revision = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
@@ -15,6 +16,9 @@ const distribution = (values: number[]) => {
 const tenant = randomUUID();
 process.env.FINNOR_CAPABILITY_NATIVE_WORKER_ROLE = "0";
 const { db, admin, stop, migrations } = await createNativeOwnerDatabase();
+// The API loads the DB package through CommonJS under tsx. That instance
+// can have a separate pool from the ESM owner of the disposable database.
+const apiDb = createRequire(import.meta.url)("@finnor/db") as typeof import("@finnor/db");
 try {
   const { embedManyCached, EMBEDDING_DIMENSIONS } = await import("../../packages/memory/src/semantic");
   const postgres = (await admin.query("SHOW server_version")).rows[0].server_version;
@@ -56,10 +60,10 @@ try {
       buildSelect: { perSample, ...distribution(builds) } };
   });
 
-  async function batch(count: number, distinct: number) {
+  async function batch(count: number, distinct: number, run: number) {
     let providerInputs = 0;
     const provider = {
-      name: `fixture-${distinct}`,
+      name: `fixture-${distinct}-${run}`,
       async embed(text: string) {
         providerInputs++;
         const vector = new Array<number>(EMBEDDING_DIMENSIONS).fill(0);
@@ -85,12 +89,20 @@ try {
     const coldInputs = providerInputs;
     const warmMs = await read();
     assert.equal(providerInputs, coldInputs);
-    return { count, distinct, coldInputs, warmInputs: providerInputs - coldInputs, coldMs, warmMs };
+    return { coldInputs, warmInputs: providerInputs - coldInputs, coldMs, warmMs };
   }
-  const batches = [await batch(1024, 8), await batch(128, 128)];
+  async function repeatedBatch(count: number, distinct: number) {
+    const samples = [];
+    for (let run = 0; run < 7; run++) samples.push(await batch(count, distinct, run));
+    assert(samples.every(s => s.coldInputs === samples[0]!.coldInputs && s.warmInputs === 0));
+    return { count, distinct, coldInputs: samples[0]!.coldInputs, warmInputs: 0,
+      cold: distribution(samples.map(s => s.coldMs)), warm: distribution(samples.map(s => s.warmMs)) };
+  }
+  const batches = [await repeatedBatch(1024, 8), await repeatedBatch(128, 128)];
   // Keep the active set fixed as prior model calls accumulate. This measures
   // the full intake pressure query, including checkout and queue eligibility.
   const { readComputePressureSignals } = await import("../../apps/api/lib/backpressure");
+  assert.equal((await apiDb.getPool().query("SELECT current_user")).rows[0].current_user, "finnor_app");
   await admin.query(`INSERT INTO finnor_os.compute_resource_leases
     (resource_key,tenant_key,workload_class,owner_id,lease_token,fence,acquired_at,expires_at,released_at)
     SELECT 'model:global',$1,'INTERACTIVE','replay',gen_random_uuid(),n,now()-interval '2 days',
@@ -109,5 +121,5 @@ try {
     ...measurements, pressureRead: { released: history, ...distribution(pressure) }, batches,
     scope: "Disposable SQL and local adapter only. Inputs are not HTTP calls or spend." }));
 } finally {
-  await stop();
+  try { await apiDb.closePool(); } finally { await stop(); }
 }
