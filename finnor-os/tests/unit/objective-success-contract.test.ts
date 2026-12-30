@@ -6,10 +6,33 @@ import {
   parseObjectiveCompletionEvidence,
   parseObjectiveSuccessCondition,
 } from "@finnor/orchestration";
-import { resolveCommercialIntake, privateEquityWorldObjectiveSuccessCondition, exactGrowthAndExitRequest, privateEquityObjectiveSuccessCondition } from "../../packages/orchestration/src/objective-success";
+import { evaluateObjectiveSuccessCondition, resolveCommercialIntake, privateEquityWorldObjectiveSuccessCondition, exactGrowthAndExitRequest, privateEquityObjectiveSuccessCondition } from "../../packages/orchestration/src/objective-success";
 import openapi from "../../openapi.json";
 
 describe("Objective business-success contract", () => {
+  it("requires distinct current sources even if a planner repeats an event or varies a delegation claim", async () => {
+    const event = { id: "e", status: "matched", eventType: "evidence.received", workId: "work" };
+    const wait = { id: "w", status: "satisfied", expectedEventType: event.eventType, matchedEventId: event.id, planRevisionId: "current" };
+    const claim = { kind: "matched_event", integrationEventId: event.id } as const;
+    const delegation = { kind: "delegation", delegationId: "d", requiredStatus: "accepted" } as const;
+    const evaluate = (events = [event], waits = [wait], minimumCount = 2, includeDelegation = false) =>
+      evaluateObjectiveSuccessCondition({
+        tenantId: "t", loopId: "loop", workId: "work", stepNumber: 1, planRevisionId: "current",
+        condition: { version: 1, mode: "all", source: "explicit", statement: "Check independent responses",
+          criteria: [{ kind: "decision_evidence", minimumCount, accepted: ["matched_event", "delegation"] }] },
+        inspection: { actions: [], operations: [], businessEffects: [], computerRuns: [],
+          delegations: [{ id: "d", status: "completed", acceptedAt: "2026-01-01" }], eventWaits: waits, integrationEvents: events },
+        evidence: includeDelegation ? [claim, delegation, { ...delegation, requiredStatus: "completed" }] : [claim, claim],
+      });
+    expect((await evaluate()).state).toBe("unsatisfied");
+    expect((await evaluate([event], [wait], 3, true)).state).toBe("unsatisfied");
+    expect((await evaluate([event], [wait], 2, true)).state).toBe("verified");
+    expect((await evaluate([event], [{ ...wait, planRevisionId: "old" }], 1)).state).toBe("unsatisfied");
+    for (const change of [{ workId: "other" }, { status: "ignored" }, { eventType: "other" }]) {
+      expect((await evaluate([{ ...event, ...change }], [wait], 1)).state).toBe("unsatisfied");
+    }
+  });
+
   it.each([
     ["Prepare a short summary of open closing conditions for Project Cedar", "closing_readiness"],
     ["Prepare a short summary of open findings for Project Cedar", "open_findings"],

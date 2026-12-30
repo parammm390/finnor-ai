@@ -151,7 +151,23 @@ export function parseObjectiveCompletionEvidence(value: unknown): ObjectiveCompl
     if (!request.success) throw new Error(`Invalid objective completion query evidence: ${request.error}`);
     item.request = request.request;
   }
-  return evidence;
+  return distinctCitations(evidence);
+}
+
+function distinctCitations(items: ObjectiveCompletionEvidence[]) {
+  return [...new Map(items.map(item => [canonical(item), item])).values()];
+}
+
+// A different assertion about the same read, or a different milestone on
+// the same delegation, cannot supply a second independent source.
+function evidenceSource(item: ObjectiveCompletionEvidence): string {
+  switch (item.kind) {
+    case "canonical_query": return "query:" + canonical(item.request);
+    case "matched_event": return "event:" + item.integrationEventId;
+    case "business_effect": return "effect:" + item.businessEffectId;
+    case "delegation": return "delegation:" + item.delegationId;
+    case "computer_run": return "run:" + item.computerRunId;
+  }
 }
 
 export function objectiveForbidsCommunication(objective: string): boolean {
@@ -564,6 +580,7 @@ export async function inspectCurrentObjectiveSuccessState(
       planRevisionId: workEventWaits.planRevisionId,
     }).from(workEventWaits).where(and(
       eq(workEventWaits.tenantId, tenantId),
+      eq(workEventWaits.workId, workId),
       eq(workEventWaits.objectiveLoopId, objectiveLoopId),
     )).orderBy(asc(workEventWaits.createdAt), asc(workEventWaits.id)).limit(MAX_HIGH_EGRESS_ROWS + 1));
     const matchedEventIds = waits.flatMap((row) => row.matchedEventId ? [row.matchedEventId] : []);
@@ -1117,6 +1134,10 @@ export async function evaluateObjectiveSuccessCondition(params: {
       .map(event => ({ kind: "matched_event" as const, integrationEventId: event.id }))];
   }
 
+  evidence = distinctCitations(evidence);
+  // Scope reuse to this verification snapshot. The same citation in two
+  // criteria must consume only the read already charged to this objective.
+  const checks = new Map<ObjectiveCompletionEvidence, ObjectiveSuccessCriterionResult>();
   const validateEvidence = async (item: ObjectiveCompletionEvidence, index: number): Promise<ObjectiveSuccessCriterionResult> => {
     if (item.kind === "canonical_query") {
       const result = await evaluateObjectiveQueryCriterion({ renderAnswer: item.request.intent === "reviewed_analysis_v1",
@@ -1136,7 +1157,11 @@ export async function evaluateObjectiveSuccessCondition(params: {
     }
     if (item.kind === "matched_event") {
       const event = params.inspection.integrationEvents.find((row) => row.id === item.integrationEventId);
-      const wait = params.inspection.eventWaits.find((row) => row.matchedEventId === item.integrationEventId && row.status === "satisfied");
+      const wait = params.inspection.eventWaits.find(row =>
+        row.matchedEventId === item.integrationEventId && row.status === "satisfied"
+        && event?.status === "matched" && event.eventType === row.expectedEventType
+        && (event.workId == null || event.workId === params.workId)
+        && (!params.planRevisionId || row.planRevisionId === params.planRevisionId));
       const satisfied = Boolean(event && wait);
       return { index, kind: "decision_evidence", satisfied, basis: satisfied ? "The exact tenant-scoped wait was satisfied by the cited integration event." : "The cited event did not satisfy an exact wait owned by this objective.", evidenceRefs: event ? [{ type: "integration_event", id: event.id }, ...(wait ? [{ type: "work_event_wait", id: wait.id }] : [])] : [] };
     }
@@ -1197,8 +1222,18 @@ export async function evaluateObjectiveSuccessCondition(params: {
     } else if (criterion.kind === "decision_evidence") {
       const accepted = evidence.filter((item) => criterion.accepted.includes(item.kind));
       const checked: ObjectiveSuccessCriterionResult[] = [];
-      for (let evidenceIndex = 0; evidenceIndex < accepted.length; evidenceIndex += 1) checked.push(await validateEvidence(accepted[evidenceIndex]!, evidenceIndex));
-      const verified = checked.filter((row) => row.satisfied);
+      const sources = new Set<string>();
+      const verified: ObjectiveSuccessCriterionResult[] = [];
+      for (const item of accepted) {
+        const row = checks.get(item) ?? await validateEvidence(item, evidence.indexOf(item));
+        checks.set(item, row);
+        checked.push(row);
+        const source = evidenceSource(item);
+        if (row.satisfied && !sources.has(source)) {
+          sources.add(source);
+          verified.push(row);
+        }
+      }
       add(index, criterion, { satisfied: verified.length >= criterion.minimumCount, basis: `${verified.length} completion evidence items were deterministically verified; minimum ${criterion.minimumCount}.`, evidenceRefs: verified.flatMap((row) => row.evidenceRefs), observed: checked.map((row,i) => {
         const item = accepted[i];
         const data = row.observed;
