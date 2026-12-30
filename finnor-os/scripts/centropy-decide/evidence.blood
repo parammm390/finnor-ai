@@ -1,0 +1,70 @@
+namespace evidence
+
+// Independent finite model. The actual signed challenge never leaves Node.
+// Emit one shortest trace for each reachable state, including failed cuts.
+@derive(Copy, Eq)
+struct Cut {
+    promoted: bool = false
+    duplicate: bool = false
+    revoked: bool = false
+    expired: bool = false
+    advanced: bool = false
+    unfunded: bool = false
+    partial: bool = false
+    consumed: bool = false
+}
+
+struct Trace { cut: Cut, path: str }
+
+fn eligible(c: Cut) -> bool {
+    !c.duplicate && !c.revoked && !c.expired && !c.advanced && !c.unfunded && !c.partial && !c.consumed
+}
+
+fn step(c: Cut, action: str) -> Cut {
+    if c.consumed { return c }
+    if action == "promote" && eligible(c) { return Cut { promoted: true, ..c } }
+    if action == "read" && c.promoted && eligible(c) { return Cut { consumed: true, ..c } }
+    if action == "duplicate" { return Cut { duplicate: true, ..c } }
+    if action == "revoke" { return Cut { revoked: true, ..c } }
+    if action == "expire" { return Cut { expired: true, ..c } }
+    if action == "advance" { return Cut { advanced: true, ..c } }
+    if action == "exhaust" { return Cut { unfunded: true, ..c } }
+    if action == "limit" { return Cut { partial: true, ..c } }
+    c
+}
+
+fn explore() -> Vec<Trace> {
+    let actions: Vec<str> = ["promote", "read", "duplicate", "revoke", "expire", "advance", "exhaust", "limit"]
+    let seen: Vec<Cut> = [Cut {}]
+    let queue: Vec<Trace> = [Trace { cut: Cut {}, path: "start" }]
+    let i: u64 = 0
+    while i < queue.len() {
+        let current = queue[i].cut
+        let path = queue[i].path.clone()
+        for action in actions {
+            let next = step(current, action)
+            if !seen.contains(next) {
+                seen.push(next)
+                queue.push(Trace { cut: next, path: "$path $action" })
+            }
+        }
+        i += 1
+    }
+    queue
+}
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    for trace in explore() {
+        std.sys.Stdio.write_out("${eligible(trace.cut)} ${trace.path}\n")?
+    }
+}
+
+test "only the pending and promoted cuts remain admissible" {
+    let paths = explore()
+    let accepted: u64 = 0
+    for trace in paths {
+        if eligible(trace.cut) { accepted += 1 }
+    }
+    assert accepted == 2
+    assert paths.len() == 129
+}

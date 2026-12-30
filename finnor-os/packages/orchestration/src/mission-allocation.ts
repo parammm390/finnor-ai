@@ -40,6 +40,8 @@ export function latestOpportunityStart(item: Window, mandate: AcceptedMandate): 
  * gain which can no longer be supported. Do not assume a related cost
  * disappears just because the forecast failed. */
 export function largestExposureLoss(chosen: StrategyProposal[]) {
+  if (!chosen.some(p => p.requiredRefs?.length))
+    return chosen.reduce((max,p) => { const value = fixed(p.projectedNet!); return value > max ? value : max; }, 0n);
   const rows = chosen.map(p => ({ id: ref(p.key), required: p.requiredRefs, net: fixed(p.projectedNet!) }));
   let worst = 0n;
   for (const seed of rows) {
@@ -70,6 +72,11 @@ const keyOrder = (a: StrategyProposal, b: StrategyProposal) => a.key < b.key ? -
  * work or free enough capital for an entirely different combination. */
 export function allocateInvestigations(checked: StrategyProposal[], headroom: bigint | null, mandate: AcceptedMandate,
   now: Date, gap: string | null) {
+  const keys = new Map<string, number>();
+  for (const p of checked) {
+    const key = canonical(p.key);
+    keys.set(key, (keys.get(key) ?? 0) + 1);
+  }
   for (const p of checked) {
     delete p.allocation; // never carry the previous cut's sensitivities into a correction
     const last = latestOpportunityStart(p, mandate);
@@ -79,7 +86,7 @@ export function allocateInvestigations(checked: StrategyProposal[], headroom: bi
     if ((p.resourceRefs && new Set(p.resourceRefs).size !== p.resourceRefs.length) ||
         (p.requiredRefs && new Set(p.requiredRefs).size !== p.requiredRefs.length))
       p.objections.push("Repeated resource or required input");
-    if (checked.some(other => other !== p && canonical(other.key) === canonical(p.key)))
+    if (keys.get(canonical(p.key))! > 1)
       p.objections.push("Ambiguous opportunity");
     if (p.cashRequired !== null && fixed(p.cashRequired) < 0n) p.objections.push("Invalid cash requirement");
   }
@@ -96,41 +103,83 @@ export function allocateInvestigations(checked: StrategyProposal[], headroom: bi
   if (admitted.length > 18 || (admitted.length === 18 &&
       !["capacity/internal", "capacity/schedule"].every(k => admitted.some(p => p.key === k && p.exposure === "capacity")))) return hold("Review the allocation scope before comparing this many quotes");
   const cap = headroom;
-  const resources = admitted.map(p => new Set([ref(canonical(p.exposure)), ...(p.resourceRefs ?? [])]));
-  const indexes = new Map(admitted.map((p, i) => [ref(p.key), i]));
+  // An exposure can also be named as a resource. Only skip hashing
+  // when there are no opaque references to compare against it.
+  const opaque = admitted.some(p => p.resourceRefs?.length);
+  const indexes = new Map<string, number>();
+  if (admitted.some(p => p.requiredRefs?.length)) admitted.forEach((p,i) => indexes.set(ref(p.key),i));
+  const users = new Map<string, number>();
   const entries = admitted.map((p, i) => {
     let conflicts = 0, required = 0;
-    for (let j = 0; j < i; j++) {
-      if ([...resources[i]!].some(id => resources[j]!.has(id))) conflicts |= 1 << j;
+    const name = canonical(p.exposure);
+    for (const resource of [opaque ? ref(name) : name, ...(p.resourceRefs ?? [])]) {
+      const prior = users.get(resource) ?? 0;
+      conflicts |= prior;
+      users.set(resource, prior | (1 << i));
     }
     for (const id of p.requiredRefs ?? []) {
       const j = indexes.get(id);
-      // A missing, frozen or self-referential input can never be supplied.
+      // Outside the set, so a missing or self-required input is infeasible.
       required |= 1 << (j === undefined || j === i ? admitted.length : j);
     }
     return { conflicts, required, net: fixed(p.projectedNet!), cash: fixed(p.cashRequired!), last: latestOpportunityStart(p, mandate) };
   });
-  let best: Bundle = empty, feasible = 0;
+
+  // A binding budget connects even physically independent offers. Otherwise
+  // split the undirected conflict/dependency graph. Each local optimum adds
+  // to the other optima, including in every forced-in and forced-out cut.
+  const all = (1 << entries.length) - 1;
+  const coupled = entries.reduce((sum,e) => sum + e.cash, 0n) > cap;
+  const components: number[] = [];
+  if (coupled) components.push(all);
+  else for (const [i, item] of entries.entries()) {
+    let group = ((1 << i) | item.conflicts | item.required) & all;
+    for (let k = components.length - 1; k >= 0; k--) {
+      if (!(group & components[k]!)) continue;
+      group |= components[k]!;
+      components.splice(k, 1);
+    }
+    components.push(group);
+  }
+
   const without = entries.map((): Bundle => empty);
-  function search(start: number, current: Bundle, required: number) {
-    if ((required & current.mask) === required) {
-      feasible |= current.mask;
-      if (better(current, best)) best = current;
-      for (let i = 0; i < entries.length; i++) {
-        if (current.mask & (1 << i)) {
-          const p=admitted[i]!, value=including.get(p);
-          if (value===undefined || current.net>value) including.set(p,current.net);
-        } else if (better(current, without[i]!)) without[i] = current;
+  let feasible = 0;
+  const winners = components.map(group => {
+    let local: Bundle = empty;
+    const ids = entries.flatMap((_,i) => group & (1 << i) ? [i] : []);
+    function search(start: number, current: Bundle, required: number) {
+      if ((required & current.mask) === required) {
+        feasible |= current.mask;
+        if (better(current, local)) local = current;
+        for (const i of ids) {
+          if (current.mask & (1 << i)) {
+            const p = admitted[i]!, value = including.get(p);
+            if (value === undefined || current.net > value) including.set(p,current.net);
+          } else if (better(current, without[i]!)) without[i] = current;
+        }
+      }
+      // Preserve the original ascending-key traversal for exact ties.
+      for (let j = start; j < ids.length; j++) {
+        const i = ids[j]!, item = entries[i]!, cash = current.cash + item.cash;
+        if (cash > cap || (current.mask & item.conflicts)) continue;
+        search(j + 1, { mask: current.mask | (1 << i), net: current.net + item.net,
+          cash, count: current.count + 1 }, required | item.required);
       }
     }
-    for (let i = start; i < entries.length; i++) {
-      const item = entries[i]!, cash = current.cash + item.cash;
-      if (cash > cap || (current.mask & item.conflicts)) continue;
-      search(i + 1, { mask: current.mask | (1 << i), net: current.net + item.net,
-        cash, count: current.count + 1 }, required | item.required);
+    search(0, empty, 0);
+    return { ids, local };
+  });
+  const best = winners.reduce((sum, { local }) => ({
+    mask: sum.mask | local.mask, net: sum.net + local.net, cash: sum.cash + local.cash, count: sum.count + local.count,
+  }), empty);
+  for (const { ids, local } of winners) {
+    for (const i of ids) {
+      const alt = without[i]!, p = admitted[i]!, forced = including.get(p);
+      if (forced !== undefined) including.set(p, forced + best.net - local.net);
+      without[i] = { mask: alt.mask | (best.mask & ~local.mask), net: alt.net + best.net - local.net,
+        cash: alt.cash + best.cash - local.cash, count: alt.count + best.count - local.count };
     }
   }
-  search(0, empty, 0);
   const members = (mask: number) => admitted.filter((_, i) => mask & (1 << i));
   const picked = members(best.mask);
   const afterLoss = best.net - largestExposureLoss(picked);
