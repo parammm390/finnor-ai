@@ -48,22 +48,31 @@ export class InstructionEventLedger {
 
   apply(incoming: InstructionEvent[]): boolean {
     if (this.terminal) return false
+    const appended: InstructionEvent[] = []
     for (const event of incoming) {
       if (event.seq <= this.cursor || event.seq > this.cursor + EVENT_WINDOW || this.pending.has(event.seq)) continue
-      this.pending.set(event.seq, event)
-    }
-    const previous = this.cursor
-    while (!this.terminal) {
-      const next = this.pending.get(this.cursor + 1)
-      if (!next) break
-      this.pending.delete(next.seq)
-      this.cursor = next.seq
-      this.ordered = [...this.ordered, next].slice(-EVENT_WINDOW)
-      if (!this.lifecycleRecord?.workId && this.lifecycleRecord?.terminalPhase === undefined) {
-        this.endPhase = terminalEventPhase(next)
+      if (event.seq !== this.cursor + 1) {
+        this.pending.set(event.seq, event)
+        continue
       }
+      let next: InstructionEvent | undefined = event
+      while (next) {
+        this.cursor = next.seq
+        appended.push(next)
+        if (!this.lifecycleRecord?.workId && this.lifecycleRecord?.terminalPhase === undefined) {
+          this.endPhase = terminalEventPhase(next)
+          if (this.terminal) break
+        }
+        next = this.pending.get(this.cursor + 1)
+        if (next) this.pending.delete(next.seq)
+      }
+      if (this.terminal) break
     }
-    return this.cursor !== previous
+    if (!appended.length) return false
+    // Copy once per delivery, leaving earlier snapshots immutable.
+    this.ordered = appended.length >= EVENT_WINDOW ? appended.slice(-EVENT_WINDOW)
+      : this.ordered.slice(Math.max(0, this.ordered.length + appended.length - EVENT_WINDOW)).concat(appended)
+    return true
   }
 }
 
@@ -192,12 +201,28 @@ export class InstructionTraceRuntime {
       while (this.current(run) && !this.ledger.terminal) {
         const { value, done } = await reader.read()
         if (done || !this.current(run)) return
-        for (const frame of decoder.push(value)) {
-          const changed = frame.kind === "event"
-            ? this.ledger.apply([frame.event])
-            : this.ledger.setLifecycle(frame.lifecycle, frame.complete && frame.after === this.ledger.sequence)
-          if (changed) this.update("sse", null)
-          if (!this.current(run) || this.ledger.terminal) return
+        // A reconnect can deliver a whole page in one chunk. Flush before
+        // lifecycle checks so their cursor sees every preceding event.
+        const batch: InstructionEvent[] = []
+        const flush = () => {
+          if (batch.length && this.current(run) && this.ledger.apply(batch)) this.update("sse", null)
+          batch.length = 0
+        }
+        try {
+          for (const frame of decoder.push(value)) {
+            if (frame.kind === "event") {
+              batch.push(frame.event)
+              if (batch.length === 100) flush()
+            } else {
+              flush()
+              if (!this.current(run) || this.ledger.terminal) return
+              if (this.ledger.setLifecycle(frame.lifecycle, frame.complete && frame.after === this.ledger.sequence))
+                this.update("sse", null)
+            }
+            if (!this.current(run) || this.ledger.terminal) return
+          }
+        } finally {
+          flush()
         }
       }
     } finally {
@@ -224,6 +249,12 @@ export class InstructionTraceRuntime {
         if (!page.hasMore) await pause(850, run.controller.signal)
       } catch (cause) {
         if (!this.current(run)) return
+        // A scoped denial must also retire a trace that fell back to polling.
+        if (cause instanceof CentropyApiError && (cause.status === 401 || cause.status === 403)) {
+          this.ledger = new InstructionEventLedger()
+          this.error = "Instruction events unavailable"
+          return
+        }
         if (!(cause instanceof CentropyApiError && cause.status === 404 && this.ledger.sequence === 0)) {
           this.update("poll", userMessage(cause, "Instruction events unavailable"))
         }

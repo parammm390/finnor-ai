@@ -174,6 +174,18 @@ describe("P7 pure workforce performance guardrails", () => {
     expect(measurement.p95Ms).toBeLessThan(25);
     console.log(`P7_PROPOSAL_CALCULATION_PERFORMANCE ${JSON.stringify({ metricSliceCount: metrics.length, proposalCount, measurement })}`);
   });
+
+  it("aggregates a full learning window concentrated on a single specialist", () => {
+    const specialist = observations.map(row => ({
+      ...row, agentProfileId: fleet[0]!.profile.id, agentRevisionId: fleet[0]!.revision.id, contextClass: "private_equity:query",
+    }));
+    const measurement = measureSync(() => { computeLearningMetrics(specialist); }, 20);
+    expect(computeLearningMetrics(specialist)).toMatchObject([{
+      attemptCount: 10_000, qualityFailureCount: 1_000, verifiedCompletionRate: 0.9, medianLatencyMs: 70, p95LatencyMs: 115,
+    }]);
+    expect(measurement.p95Ms).toBeLessThan(500);
+    console.log(`P7_SPECIALIST_AGGREGATION_PERFORMANCE ${JSON.stringify({ observationCount: specialist.length, measurement })}`);
+  });
 });
 
 async function canConnect(): Promise<boolean> {
@@ -305,5 +317,41 @@ describe.skipIf(!databaseAvailable)("P7 database workforce performance guardrail
     expect(initialGenerationMs).toBeLessThan(2_000);
     expect(replay.p95Ms).toBeLessThan(1_000);
     console.log(`P7_PROPOSAL_GENERATION_PERFORMANCE ${JSON.stringify({ observationCount: created.observationCount, initialGenerationMs, replay })}`);
+  }, 30_000);
+
+  it("ranks from the latest tenant window before narrowing to verified evidence for this exact context", async () => {
+    const history = await fixture();
+    const { rows: [worker] } = await admin.query(`SELECT agent_profile_id, id FROM finnor_os.agent_profile_revisions
+      WHERE tenant_id=$1 AND status='active' ORDER BY agent_profile_id DESC LIMIT 1`, [tenantId]);
+    await admin.query(`UPDATE finnor_os.work_objective_steps SET completed_at=now(),iteration_outcome='failed' WHERE id=$1`, [history.stepId]);
+    await admin.query(`INSERT INTO finnor_os.workforce_assignments(
+        tenant_id,work_id,plan_revision_id,plan_node_id,objective_loop_id,objective_step_id,
+        agent_profile_id,agent_revision_id,capability,node_kind,state,budget_snapshot,assignment_reason,assignment_score,completed_at
+      ) SELECT $1,$2,$3,$4,$5,$6,$7,$8,'query:work_list','query','failed','{}','Window test','{}',now()
+        FROM generate_series(1,2003)`,
+      [tenantId, history.workId, history.planRevisionId, history.node.id, history.loopId, history.stepId, worker.agent_profile_id, worker.id]);
+    // All observations tie on time. Rows 1–3 are too old by ID, 4–1997
+    // are another context and 1998 has no verification. Only five count.
+    await admin.query(`INSERT INTO finnor_os.learning_observations(
+        id,tenant_id,agent_profile_id,agent_revision_id,workforce_assignment_id,capability,node_kind,context_class,
+        work_id,plan_revision_id,plan_node_id,outcome_class,verified,source_refs,measured_metrics,occurred_at,observation_hash
+      ) SELECT lpad(n::text,32,'0')::uuid,tenant_id,agent_profile_id,agent_revision_id,id,capability,node_kind,
+          CASE WHEN n BETWEEN 4 AND 1997 THEN 'other:query' ELSE 'none:query' END,
+          work_id,plan_revision_id,plan_node_id,'timeout',n<>1998,
+          jsonb_build_array(jsonb_build_object('type','objective_step','id',objective_step_id),jsonb_build_object('type','plan_node','id',plan_node_id)),
+          jsonb_build_object('latencyMs', n),now(),'sha256:'||lpad(n::text,64,'0')
+        FROM (SELECT *,row_number() OVER (ORDER BY id) n FROM finnor_os.workforce_assignments
+          WHERE tenant_id=$1 AND work_id=$2) h`, [tenantId, history.workId]);
+    const work = await fixture();
+    const result = await assign(work);
+    expect(result).toMatchObject({
+      status: "assigned", created: true, assignment: { agentRevisionId: worker.id },
+      score: { sampleSize: 5, historicalEvidence: "KNOWN", qualityFailureRate: 1, medianLatencyMs: 2001 },
+    });
+    if (result.status !== "assigned") return;
+    const replay = await measureAsync(async () => {
+      expect(await assign(work)).toMatchObject({ created: false, assignment: { id: result.assignment.id }, score: result.score });
+    }, 10);
+    console.log(`P7_ASSIGNMENT_REPLAY_PERFORMANCE ${JSON.stringify({ observations: 2_003, replay })}`);
   }, 30_000);
 });

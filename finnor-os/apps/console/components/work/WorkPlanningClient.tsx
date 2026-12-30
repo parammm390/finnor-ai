@@ -14,6 +14,8 @@ import {
   type WorkSummary,
 } from "../../lib/work-planning";
 
+type QueueWork = Pick<WorkSummary, "id" | "initialInstruction" | "status" | "executionModel" | "updatedAt">;
+
 interface AttentionQueryEnvelope {
   result: AttentionQueueResult;
   workId: string;
@@ -261,7 +263,7 @@ function PlanningDetail({ aggregate }: { aggregate: WorkAggregateView }) {
 }
 
 export default function WorkPlanningClient() {
-  const [works, setWorks] = useState<WorkSummary[] | null>(null);
+  const [works, setWorks] = useState<QueueWork[] | null>(null);
   const [attention, setAttention] = useState<AttentionQueueResult | null>(null);
   const [selectedWorkId, setSelectedWorkId] = useState<string | null>(null);
   const [aggregate, setAggregate] = useState<WorkAggregateView | null>(null);
@@ -280,7 +282,7 @@ export default function WorkPlanningClient() {
       ...(attentionWorkId.current ? { workId: attentionWorkId.current } : {}),
     };
     const [workResult, attentionResult] = await Promise.allSettled([
-      api<{ works: WorkSummary[] }>("/api/works?active=true"),
+      api<{ works: QueueWork[] }>("/api/works?active=true&view=summary"),
       api<AttentionQueryEnvelope>("/api/queries", { method: "POST", body: JSON.stringify(body) }),
     ]);
     const nextWorks = workResult.status === "fulfilled" ? workResult.value.works : null;

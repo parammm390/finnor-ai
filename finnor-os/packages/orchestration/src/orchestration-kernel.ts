@@ -239,11 +239,18 @@ export async function reserveReadyPlanFrontier(params: {
     await lockTenantMaterialCutTx(db, params.tenantId);
     // Identity keys are immutable. Keep exclusive state-writer serialization and
     // generation fences, while permitting in-flight step foreign-key checks.
-    await db.execute(sql`SELECT id FROM ${workObjectiveLoops} WHERE ${workObjectiveLoops.tenantId}=${params.tenantId} AND ${workObjectiveLoops.id}=${params.objectiveLoopId} FOR NO KEY UPDATE`);
-    await db.execute(sql`SELECT id FROM ${workPlanRevisions} WHERE ${workPlanRevisions.tenantId}=${params.tenantId} AND ${workPlanRevisions.id}=${params.planRevisionId} FOR NO KEY UPDATE`);
-    const [loop] = await db.select().from(workObjectiveLoops).where(and(eq(workObjectiveLoops.tenantId, params.tenantId), eq(workObjectiveLoops.id, params.objectiveLoopId))).limit(1);
-    const [plan] = await db.select().from(workPlanRevisions).where(and(eq(workPlanRevisions.tenantId, params.tenantId), eq(workPlanRevisions.id, params.planRevisionId), eq(workPlanRevisions.workId, params.workId))).limit(1);
-    const [work] = await db.select().from(works).where(and(eq(works.tenantId, params.tenantId), eq(works.id, params.workId))).limit(1);
+    // Select the locked rows in the same order, without a second round trip
+    // per lock. A competing scheduler must see the winner's updated counters.
+    const [loop] = await db.select().from(workObjectiveLoops).where(and(
+      eq(workObjectiveLoops.tenantId, params.tenantId), eq(workObjectiveLoops.id, params.objectiveLoopId),
+    )).limit(1).for("no key update");
+    const [plan] = await db.select().from(workPlanRevisions).where(and(
+      eq(workPlanRevisions.tenantId, params.tenantId), eq(workPlanRevisions.id, params.planRevisionId),
+      eq(workPlanRevisions.workId, params.workId),
+    )).limit(1).for("no key update");
+    const [work] = await db.select({ status: works.status }).from(works).where(and(
+      eq(works.tenantId, params.tenantId), eq(works.id, params.workId),
+    )).limit(1);
     if (!loop || loop.workId !== params.workId) throw new Error("Objective/Work reservation scope mismatch");
     if (!plan) throw new Error("PlanRevision is absent from the reservation scope");
     if (!work) throw new Error("Work is absent from the reservation scope");

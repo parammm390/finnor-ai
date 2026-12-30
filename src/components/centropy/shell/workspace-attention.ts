@@ -17,8 +17,8 @@ const AttentionPage = z.object({
   }),
 })
 
-export async function readWorkspaceAttention() {
-  const response = await centropyGet<unknown>("read-models/attention", { limit: "100" })
+export async function readWorkspaceAttention(signal?: AbortSignal) {
+  const response = await centropyGet<unknown>("read-models/attention", { limit: "100" }, signal)
   const { items, sourceStatus, truncated } = AttentionPage.parse(response).data
   return { items, incomplete: sourceStatus.status !== "complete" || truncated === true }
 }

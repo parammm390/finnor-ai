@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { parseInstructionEventPage, type InstructionEvent } from "../product/instruction-event-model"
-import { InstructionEventLedger } from "./instruction-events"
+import { InstructionEventLedger, InstructionTraceRuntime, type InstructionTraceSnapshot } from "./instruction-events"
 import { InstructionStreamDecoder } from "./instruction-stream"
 
 function event(seq: number, phase: InstructionEvent["phase"], scope = "instruction"): InstructionEvent {
@@ -42,6 +42,18 @@ describe("instruction delivery properties", () => {
     }
   })
 
+  it("preserves old snapshots and advances through a contiguous delivery larger than the visible window", () => {
+    const ledger = new InstructionEventLedger()
+    ledger.apply([event(1, "received"), event(3, "planning")])
+    const first = ledger.events
+    const rest = Array.from({ length: 610 }, (_, i) => event(i + 2, "step_progress"))
+    ledger.apply([...rest, event(612, "completed"), event(613, "planning")])
+    expect(first).toEqual([event(1, "received")])
+    expect(ledger.events).toEqual([...rest.slice(-499), event(612, "completed")])
+    expect(ledger.sequence).toBe(612)
+    expect(ledger.terminal).toBe(true)
+  })
+
   // Regression: a1f204d2
   it("decodes the same instruction through every byte split and supported SSE newline", () => {
     for (const newline of ["\n", "\r", "\r\n"]) {
@@ -71,5 +83,54 @@ describe("instruction delivery properties", () => {
         }
       }
     }
+  })
+})
+
+vi.mock("../lib/centropy-auth", () => ({
+  getCurrentAccessToken: () => "test-token",
+  getCurrentAccessGeneration: () => 1,
+  getCurrentSessionKey: () => "test-session",
+}))
+
+describe("instruction trace transport", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
+  })
+
+  it("replays a burst up to its owner lifecycle without publishing a snapshot per event", async () => {
+    const lifecycle = (complete: boolean, after: number) => "event: lifecycle\ndata: " + JSON.stringify({
+      workId, status: complete ? "completed" : "planning", complete, after,
+    }) + "\n\n"
+    const events = Array.from({ length: 201 }, (_, i) => event(i + 1, "step_progress"))
+    const frames = events.map(item => "data: " + JSON.stringify(item) + "\n\n").join("")
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(lifecycle(false, 0) + frames + lifecycle(true, 201))))
+    const delivered: InstructionTraceSnapshot[] = []
+    const runtime = new InstructionTraceRuntime("example", snapshot => delivered.push(snapshot))
+    runtime.start()
+    try {
+      await vi.waitFor(() => expect(runtime.snapshot.transport).toBe("stopped"))
+      expect(runtime.snapshot).toMatchObject({ sequence: 201, phase: "completed", terminal: true, events })
+      expect(delivered.length).toBeLessThan(12)
+    } finally { runtime.stop() }
+  })
+
+  it.each([401, 403])("clears earlier activity and stops retrying after a polling denial (%i)", async status => {
+    vi.useFakeTimers()
+    const send = vi.fn<typeof fetch>().mockImplementation(async url => {
+      if (String(url).includes("/stream?"))
+        return new Response("data: " + JSON.stringify(history[0]) + "\n\n")
+      return Response.json({ error: "Denied" }, { status })
+    })
+    vi.stubGlobal("fetch", send)
+    const runtime = new InstructionTraceRuntime("example", () => {})
+    runtime.start()
+    try {
+      await vi.advanceTimersByTimeAsync(100)
+      expect(runtime.snapshot.events).toEqual([history[0]])
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(runtime.snapshot).toMatchObject({ transport: "stopped", events: [], sequence: 0 })
+      expect(send.mock.calls.filter(([url]) => String(url).includes("/events?"))).toHaveLength(1)
+    } finally { runtime.stop() }
   })
 })

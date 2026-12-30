@@ -1,11 +1,14 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
+import { browserHttpFixture } from "../../scripts/v2/browser-http-fixture.mjs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import pg from "pg";
 import { migrate } from "../../packages/db/migrate";
+import type { ExecutionProjection } from "@finnor/shared-types";
 import {
+  actionLog, approvalChains, authorityApprovalRequests, authorityApprovalRequestSteps, authorityDecisions, getPool,
   beginWorkPlannerAttempt, closePool, domainActions, lockTenantMaterialCutTx, receiveWork, tenants, transitionWork, transitionWorkTx, users, works,
   workAggregate, WorkControlAuthorizationError, withTenant, withTenantTransaction,
 } from "@finnor/db";
@@ -301,6 +304,14 @@ describe.skipIf(!available)("durable Work APIs", () => {
       terminalWorkIds.push(terminal.workId);
     }
 
+    const summary = await listWorks(request(`/api/works?sessionId=${sessionId}&active=true&view=summary`));
+    expect(summary.status).toBe(200);
+    expect(summary.headers.get("cache-control")).toBe("private, no-store");
+    expect((await summary.json()).works).toEqual([{
+      id: active.workId, status: "received", initialInstruction: "Keep this active Work discoverable",
+      executionModel: null, updatedAt: expect.any(String),
+    }]);
+
     const response = await listWorks(request(`/api/works?sessionId=${sessionId}&active=true`));
     expect(response.status).toBe(200);
     const body = await response.json() as { works: Array<{ id: string; status: string }> };
@@ -328,6 +339,15 @@ describe.skipIf(!available)("durable Work APIs", () => {
     expect(peerBody.works.map(work => work.id)).toContain(sharedSessionForeignWork.workId);
     expect(peerBody.works.map(work => work.id)).not.toContain(ownerWork.workId);
     expect(JSON.stringify(peerBody)).not.toContain(secret);
+
+    const peerSummary = await listWorks(request(`/api/works?sessionId=${sessionId}&active=true&view=summary`, TENANT_ID, { headers: actorHeaders }));
+    expect((await peerSummary.json()).works).toEqual(peerBody.works);
+    const ownerSummary = await listWorks(request(`/api/works?sessionId=${sessionId}&active=true&view=summary`));
+    expect((await ownerSummary.json()).works).toEqual([{
+      id: ownerWork.workId, initialInstruction: secret, status: "received", executionModel: null, updatedAt: expect.any(String),
+    }]);
+    const ownerList = await listWorks(request(`/api/works?sessionId=${sessionId}&active=true`));
+    expect((await ownerList.json()).works[0].activeContext).toEqual({ internalSecret: "private-frozen-work-context" });
 
     const routes = [
       (await getWork(request(`/api/works/${ownerWork.workId}`, TENANT_ID, { headers: actorHeaders }), { params: Promise.resolve({ id: ownerWork.workId }) })),
@@ -371,6 +391,143 @@ describe.skipIf(!available)("durable Work APIs", () => {
     expect(await suspendedList.json()).not.toHaveProperty("works");
     await withTenant(TENANT_ID, db => db.update(users).set({ status: "active" })
       .where(eq(users.id, RECOVERY_PEER_ID)));
+  });
+
+  it("withholds a signed execution response if its delivery session is revoked during projection", async () => {
+    const { workId } = await receiveWork({
+      tenantId: TENANT_ID, userId: RECOVERY_OWNER_ID, instruction: "Review private execution evidence", channel: "text",
+    });
+    const sessionId = randomUUID();
+    const http = await browserHttpFixture(undefined, TENANT_ID, RECOVERY_OWNER_ID, RECOVERY_PEER_ID, {
+      apiPort: 0, authPort: 0, secret: randomBytes(32), issuedAt: Date.now(),
+      sessions: { [RECOVERY_OWNER_ID]: sessionId, [RECOVERY_PEER_ID]: randomUUID() },
+      users: [
+        { id: RECOVERY_OWNER_ID, email: `work-route-owner-${RECOVERY_OWNER_ID}@example.test` },
+        { id: RECOVERY_PEER_ID, email: `work-route-peer-${RECOVERY_PEER_ID}@example.test` },
+      ],
+      admit() {},
+    });
+    const read = () => http.readResponse(`works/${workId}/execution`, {});
+    const gate = new pg.Client({ connectionString: DB_URL, statement_timeout: 3_000 });
+    const observer = new pg.Client({ connectionString: DB_URL, statement_timeout: 3_000 });
+    let responding: Promise<Response> | undefined;
+    try {
+      await gate.connect();
+      await observer.connect();
+      const before = await read();
+      expect(before.status).toBe(200);
+      expect(await before.json()).toHaveProperty("execution");
+      const { rows: [identity] } = await gate.query<{ pid: number }>("SELECT pg_backend_pid() AS pid");
+      if (!identity) throw new Error("Disposable lock connection PID unavailable");
+      await gate.query("BEGIN");
+      // This relation is read only after the entry access check and approval lookups.
+      await gate.query("LOCK TABLE finnor_os.communication_deliveries IN ACCESS EXCLUSIVE MODE");
+      responding = read();
+      await waitForBlockedReads(observer, identity.pid, "communication_deliveries", 1);
+      await observer.query(`INSERT INTO finnor_os.auth_delivery_sessions
+        (tenant_id,session_id,principal_id,subject,expires_at,revoked_at)
+        VALUES($1,$2,$3,$4,now()+interval '30 minutes',now())`,
+      [TENANT_ID, sessionId, RECOVERY_OWNER_ID, RECOVERY_OWNER_ID]);
+      await gate.query("COMMIT");
+      const denied = await responding;
+      expect(denied.status).toBe(403);
+      expect(denied.headers.get("cache-control")).toBe("private, no-store");
+      expect(await denied.json()).toEqual({ error: "Employee access is unavailable" });
+    } finally {
+      await gate.query("ROLLBACK").catch(() => undefined);
+      await responding?.catch(() => undefined);
+      await gate.end();
+      await observer.end();
+      await http.close();
+    }
+  }, 20_000);
+
+  it("checks pending execution controls together and keeps each approval bound to its action", async () => {
+    const tenantId = TENANT_ID;
+    const { workId } = await receiveWork({
+      tenantId, userId: RECOVERY_OWNER_ID, instruction: "Review the diligence decisions", channel: "text",
+    });
+    const chainId = randomUUID();
+    const pending = randomUUID(), review = randomUUID();
+    await withTenant(tenantId, async db => {
+      await db.insert(approvalChains).values({ id: chainId, tenantId, name: "Diligence", key: chainId });
+      await db.insert(domainActions).values([
+        { id: pending, tenantId, workId, actionType: "pe_diligence_review", status: "pending" },
+        { id: review, tenantId, workId, actionType: "pe_diligence_review", status: "needs_human_review" },
+      ]);
+      for (const domainActionId of [pending, review]) {
+        const authorityDecisionId = randomUUID(), approvalRequestId = randomUUID();
+        await db.insert(authorityDecisions).values({
+          id: authorityDecisionId, tenantId, employeeId: RECOVERY_OWNER_ID, workId, domainActionId,
+          authorityRevision: 1, operation: "action", capability: "action:pe_diligence_review",
+          risk: "medium", outcome: "approval_required", reasonCode: "REVIEW", approvalChainId: chainId,
+        });
+        await db.insert(authorityApprovalRequests).values({
+          id: approvalRequestId, tenantId, requesterId: RECOVERY_OWNER_ID, domainActionId,
+          authorityDecisionId, approvalChainId: chainId,
+        });
+        await db.insert(authorityApprovalRequestSteps).values({
+          tenantId, approvalRequestId, sequence: 1, approverCapability: "approve:$action",
+        });
+      }
+    });
+
+    const read = async () => {
+      const pool = getPool();
+      let connections = 0;
+      const acquired = () => { connections++; };
+      pool.on("acquire", acquired);
+      try {
+        const res = await getWorkExecution(request(`/api/works/${workId}/execution`), { params: Promise.resolve({ id: workId }) });
+        expect(res.status).toBe(200);
+        const { execution } = await res.json() as { execution: ExecutionProjection };
+        const controls = new Map(execution.nodes.map(node => [node.id, node.controls.map(control => control.kind)]));
+        return { connections, controls };
+      } finally {
+        pool.off("acquire", acquired);
+      }
+    };
+    const small = await read();
+    const unapproved = Array.from({ length: 25 }, () => randomUUID());
+    await withTenant(tenantId, db => db.insert(domainActions).values(unapproved.map(id => ({
+      id, tenantId, workId, actionType: "pe_diligence_review", status: "pending" as const,
+    }))));
+    const large = await read();
+    expect(large.controls.get(pending)).toEqual(["approve", "reject", "escalate"]);
+    expect(large.controls.get(review)).toEqual(["approve", "reject"]);
+    for (const id of unapproved) expect(large.controls.get(id)).toEqual([]);
+    expect(large.connections).toBeLessThanOrEqual(small.connections);
+  });
+
+  it("preserves execution dependencies, targets and the latest failure per action", async () => {
+    const tenantId = TENANT_ID;
+    const { workId } = await receiveWork({
+      tenantId, userId: RECOVERY_OWNER_ID, instruction: "Review the missed evidence", channel: "text",
+    });
+    const dealId = randomUUID(), documentId = randomUUID();
+    const first = randomUUID(), second = randomUUID(), lastFailure = randomUUID();
+    await withTenant(tenantId, async db => {
+      await db.insert(domainActions).values([
+        { id: first, tenantId, workId, actionType: "pe_diligence_review", status: "failed", payload: { dealId } },
+        { id: second, tenantId, workId, actionType: "pe_diligence_review", status: "pending", dependsOn: [first], payload: { documentId } },
+      ]);
+      await db.insert(actionLog).values([
+        { tenantId, domainActionId: first, step: "request", timestamp: new Date(1), output: { status: "failed", reason: "earlier failure" } },
+        { id: lastFailure, tenantId, domainActionId: first, step: "request", timestamp: new Date(2),
+          input: { unrelated: "private execution inputs" }, output: { status: "failed", reason: "latest failure" } },
+      ]);
+    });
+    const response = await getWorkExecution(request(`/api/works/${workId}/execution`), { params: Promise.resolve({ id: workId }) });
+    expect(response.status).toBe(200);
+    const { execution } = await response.json() as { execution: ExecutionProjection };
+    expect(JSON.stringify(execution)).not.toContain("private execution inputs");
+    expect(execution.nodes.find(node => node.id === first)).toMatchObject({
+      dependentIds: [second], targets: [{ entityType: "pe_deal", entityId: dealId }],
+      failure: { message: "latest failure", sourceRef: `action_log:${lastFailure}` },
+    });
+    expect(execution.nodes.find(node => node.id === second)).toMatchObject({
+      dependencyIds: [first], targets: [{ entityType: "document", entityId: documentId }], failure: null,
+    });
   });
 
   it("does not silently grant a human access to ownerless system Work", async () => {

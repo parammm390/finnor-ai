@@ -39,11 +39,11 @@ type QueueData = {
   incomplete: boolean
 }
 
-async function readQueue(): Promise<QueueData> {
+async function readQueue(signal: AbortSignal): Promise<QueueData> {
   const [active, review] = await Promise.allSettled([
-    centropyGet<unknown>("works", { active: "true" })
+    centropyGet<unknown>("works", { active: "true", view: "summary" }, signal)
       .then(result => z.object({ works: z.array(WorkSummarySchema) }).parse(result).works),
-    readWorkspaceAttention(),
+    readWorkspaceAttention(signal),
   ])
   const errors = new Set<string>()
   if (active.status === "rejected") errors.add(userMessage(active.reason, "Active work is unavailable."))
@@ -79,11 +79,16 @@ function WorkList({ scope, onOpenInvestigation }: {
   const opening = useRef(false)
   const { key, isCurrent } = scope
   useEffect(() => {
-    let active = true
-    void readQueue().then(data => {
-      if (active && isCurrent(key)) setQueue(data)
+    const controller = new AbortController()
+    const current = () => !controller.signal.aborted && isCurrent(key)
+    // A mount can be replayed before the first microtask. Only launch reads
+    // for the surviving view, including when the user explicitly retries.
+    queueMicrotask(async () => {
+      if (!current()) return
+      const data = await readQueue(controller.signal)
+      if (current()) setQueue(data)
     })
-    return () => { active = false }
+    return () => controller.abort()
   }, [key, isCurrent, retry])
 
   async function openWork(workId: string) {

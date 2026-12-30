@@ -64,6 +64,26 @@ describe("P7 verified learning safeguards", () => {
     expect(computeLearningMetrics(rows)[0]).toMatchObject({ attemptCount: 4, qualityAttemptCount: 4, sampleState: "UNKNOWN", verifiedCompletionRate: null });
   });
 
+  it("counts only supported attempts and preserves independent latency, cost, replan and recovery measures", () => {
+    const rows = [
+      observation(0, "verified_completion", { measuredMetrics: { latencyMs: 0, knownCostUsd: 0 } }),
+      observation(1, "verified_completion", { measuredMetrics: { latencyMs: 90, knownCostUsd: 1 } }),
+      observation(2, "timeout", { measuredMetrics: { latencyMs: -1, knownCostUsd: -1 } }),
+      observation(3, "unknown", { measuredMetrics: { latencyMs: 20, knownCostUsd: null } }),
+      observation(4, "schema_compile_rejection", { measuredMetrics: { latencyMs: 45, knownCostUsd: 2 } }),
+      observation(5, "stale_world_replan", { measuredMetrics: { replans: 2 } }),
+      observation(6, "recovery", { measuredMetrics: { recoveries: 3 } }),
+      observation(7, "human_correction", { measuredMetrics: {} }),
+      observation(8, "verified_completion", { sourceRefs: [] }),
+      observation(9, "verified_completion", { verified: false }),
+    ];
+    expect(computeLearningMetrics(rows)[0]).toMatchObject({
+      attemptCount: 8, qualityAttemptCount: 5, verifiedCompletionRate: 0.4, qualityFailureRate: 0.6,
+      humanCorrectionCount: 1, replanCount: 3, recoveryCount: 4, knownCostUsd: 3,
+      medianLatencyMs: 45, p95LatencyMs: 90,
+    });
+  });
+
   it("preserves old revision attribution and tenant separation", () => {
     const metrics = computeLearningMetrics([
       ...Array.from({ length: 5 }, (_, index) => observation(index, "verified_completion")),

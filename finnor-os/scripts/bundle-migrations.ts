@@ -55,6 +55,7 @@ const workOrdinals = new Map([
   ["postz_zzzzzzzzzzzzzzzzzzz_0234_mandates.sql", "0234"],
   ["postz_zzzzzzzzzzzzzzzzzzzz_0235_mission_policy.sql", "0235"],
   ["postz_zzzzzzzzzzzzzzzzzzzzz_0236_mission_evidence.sql", "0236"],
+  ["postz_zzzzzzzzzzzzzzzzzzzzzz_0237_workforce_observation_window.sql", "0237"],
 ]);
 for (const name of files) {
   // Exact separately owned migration identities from the integrated sources.

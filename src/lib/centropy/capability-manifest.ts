@@ -1,4 +1,4 @@
-import { matchesProductRoutePattern } from "./route-pattern"
+import { ProductRouteIndex } from "./route-pattern"
 import generated from "./capability-manifest.generated.json"
 import type { RegisteredProjectionTag } from "./capability-projection-tags.generated"
 import type { PlanningSnapshotCapability } from "../../../finnor-os/packages/planning/src/contracts"
@@ -41,12 +41,15 @@ export type ProductCapability = ProductCapabilityBase & (
 
 export const PRODUCT_CAPABILITIES: readonly ProductCapability[] = generated.capabilities as ProductCapability[]
 
+const productRoutes = new ProductRouteIndex<ProductCapability>()
+for (const capability of PRODUCT_CAPABILITIES) {
+  if (capability.transport === "http" && capability.userProduct && capability.method && capability.routePattern)
+    productRoutes.add(capability.method, capability.routePattern, capability)
+}
+
 /** Explicit generated route catalogue. Unknown paths and methods are denied. */
 export function resolveProductRoute(method: ProductMethod, segments: string[]): ProductCapability | null {
-  if (segments.length === 0 || segments.length > 8) return null
-  return PRODUCT_CAPABILITIES.find((capability) => capability.transport === "http" &&
-    capability.userProduct && capability.method === method && capability.routePattern &&
-    matchesProductRoutePattern(capability.routePattern, segments)) ?? null
+  return productRoutes.resolve(method, segments)
 }
 
 export function capabilityForId(capabilityId: string): ProductCapability | null {

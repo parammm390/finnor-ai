@@ -131,7 +131,9 @@ describe.skipIf(!available)("P2.T1 Work correlation + derived projection", () =>
       await db.delete(businessEvents).where(and(eq(businessEvents.tenantId, TENANT_ID), eq(businessEvents.source, "p2-t1")));
     });
     await withTenant(OTHER_TENANT_ID, async (db) => {
+      await db.execute(sql`SELECT set_config('app.allow_audit_mutation', 'true', true)`);
       await db.delete(domainActions).where(eq(domainActions.tenantId, OTHER_TENANT_ID));
+      await db.delete(businessEvents).where(and(eq(businessEvents.tenantId, OTHER_TENANT_ID), eq(businessEvents.source, "p2-t1")));
     });
     await closePool();
   });
@@ -201,6 +203,28 @@ describe.skipIf(!available)("P2.T1 Work correlation + derived projection", () =>
     expect(new Set([...first.items, ...second.items].map(item => item.id)).size).toBe(3);
   });
 
+  it("keeps event types paired with their ids and tolerates legacy non-UUID references", async () => {
+    const invoice = randomUUID(), document = randomUUID(), action = randomUUID();
+    await withTenant(TENANT_ID, async db => {
+      await db.insert(domainActions).values({
+        id: action, tenantId: TENANT_ID, actionType: "send_payment_reminder", instructionId: INSTRUCTION_C,
+        payload: { invoiceIds: [invoice, "old-invoice-number"], documentId: document, callId: "external-call-ref" },
+      });
+      await db.insert(businessEvents).values([
+        { tenantId: TENANT_ID, entityType: "invoice", entityId: invoice, eventType: "matched", source: "p2-t1" },
+        { tenantId: TENANT_ID, entityType: "invoice", entityId: document, eventType: "wrong_type", source: "p2-t1" },
+      ]);
+    });
+    await withTenant(OTHER_TENANT_ID, db => db.insert(businessEvents).values({
+      tenantId: OTHER_TENANT_ID, entityType: "invoice", entityId: invoice, eventType: "other_tenant", source: "p2-t1",
+    }));
+    const result = await workCasesPage(TENANT_ID);
+    const root = result.items.find(item => item.root.id === INSTRUCTION_C)!;
+    expect(root.actions.some(item => item.id === action)).toBe(true);
+    expect(root.businessEvents.map(event => event.eventType).sort()).toEqual(["matched", "service_scheduled"]);
+    expect(result.page.childRowsTruncated).toBe(false);
+  });
+
   it("preserves internal legacy fallthrough but lets employees see only participating Work", async () => {
     const secret = `case-private-${randomUUID()}`;
     const [work] = await withTenant(TENANT_ID, db => db.insert(works).values({
@@ -246,6 +270,26 @@ describe.skipIf(!available)("P2.T1 Work correlation + derived projection", () =>
     expect((await suspended.json() as { data: WorkCaseProjection[] }).data).toEqual([]);
     await withTenant(TENANT_ID, db => db.update(users).set({ status: "active" }).where(eq(users.id, PEER_ID)));
     // Historical internal retention is untouched. No destructive cleanup of audit truth.
+  });
+  it("retains a handoff after a long run of unrelated progress events", async () => {
+    const workId = randomUUID();
+    await withTenant(TENANT_ID, async db => {
+      await db.insert(works).values({
+        id: workId, tenantId: TENANT_ID, createdBy: OWNER_ID, currentOwnerId: OWNER_ID,
+        initialChannel: "text", initialInstruction: "Review the handoff", status: "executing",
+      });
+      await db.execute(sql`
+        INSERT INTO finnor_os.work_events(tenant_id,work_id,seq,event_type,to_status,payload)
+        SELECT ${TENANT_ID}, ${workId}, seq,
+          CASE WHEN seq=1001 THEN 'employee_handoff' ELSE 'step_progress' END, 'executing',
+          CASE WHEN seq=1001 THEN '{"note":"Evidence ready"}'::jsonb ELSE '{}'::jsonb END
+        FROM generate_series(1,1001) AS seq
+      `);
+    });
+    const result = await workCasesPage(TENANT_ID, { employeeId: OWNER_ID });
+    const root = result.items.find(item => item.root.id === workId)!;
+    expect(root.durableWork?.handoffs).toEqual([expect.objectContaining({ sequence: 1001, note: "Evidence ready" })]);
+    expect(result.page.childRowsTruncated).toBe(false);
   });
 
 });

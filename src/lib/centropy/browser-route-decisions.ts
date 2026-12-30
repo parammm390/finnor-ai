@@ -1,6 +1,6 @@
 import generated from "./browser-route-decisions.generated.json"
 import type { ProductClassification, ProductMethod, RegisteredProjectionTag } from "./capability-manifest"
-import { matchesProductRoutePattern } from "./route-pattern"
+import { ProductRouteIndex } from "./route-pattern"
 
 interface BrowserRouteDecision {
   readonly classification: ProductClassification
@@ -13,16 +13,17 @@ const decisions = generated.decisions as readonly BrowserRouteDecision[]
 const buckets: Readonly<Record<string, readonly (readonly (string | number)[])[]>> = generated.buckets
 const humanOnlyPlannerActions = new Set(generated.humanOnlyPlannerActions)
 
-export function resolveBrowserRouteDecision(method: ProductMethod, segments: string[]): BrowserRouteDecision | null {
-  if (segments.length === 0 || segments.length > 8) return null
-  const bucket = buckets[`${method} ${segments.length}`]
-  if (!bucket) return null
-  for (const [pattern, index] of bucket) {
-    if (typeof pattern === "string" && typeof index === "number" && matchesProductRoutePattern(pattern, segments)) {
-      return decisions[index] ?? null
-    }
+const browserRoutes = new ProductRouteIndex<BrowserRouteDecision>()
+for (const [bucket, entries] of Object.entries(buckets)) {
+  const [method, depth] = bucket.split(" ")
+  for (const [pattern, index] of entries) {
+    if (typeof pattern === "string" && typeof index === "number" && decisions[index] && pattern.split("/").length === Number(depth))
+      browserRoutes.add(method, pattern, decisions[index])
   }
-  return null
+}
+
+export function resolveBrowserRouteDecision(method: ProductMethod, segments: string[]): BrowserRouteDecision | null {
+  return browserRoutes.resolve(method, segments)
 }
 
 export function isHumanOnlyPlannerAction(actionType: string): boolean {

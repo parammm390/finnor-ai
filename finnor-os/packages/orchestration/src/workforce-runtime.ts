@@ -22,7 +22,7 @@ import {
   transactionClient,
   type Db,
 } from "@finnor/db";
-import type { PlanNode, PlanningWorldSnapshot } from "@finnor/planning";
+import type { PlanNode } from "@finnor/planning";
 import { canExerciseAuthority } from "@finnor/authority";
 import type { TenantContext } from "@finnor/shared-types";
 import {
@@ -134,27 +134,31 @@ export async function completionCheckReady(tenantId: string, tx?: Db) {
 
 export const MISSING_COMPLETION_CHECK = "This Work needs an active verifier with check:objective_success. Ask a workspace owner to enable completion checks, then continue this Work.";
 
-function observationShape(row: typeof learningObservations.$inferSelect): LearningObservation {
-  return {
-    id: row.id,
-    tenantId: row.tenantId,
-    agentProfileId: row.agentProfileId,
-    agentRevisionId: row.agentRevisionId,
-    workforceAssignmentId: row.workforceAssignmentId,
-    capability: row.capability,
-    nodeKind: row.nodeKind,
-    contextClass: row.contextClass,
-    workId: row.workId,
-    planRevisionId: row.planRevisionId,
-    planNodeId: row.planNodeId,
-    outcomeClass: row.outcomeClass,
-    verified: row.verified,
-    sourceRefs: row.sourceRefs as LearningObservation["sourceRefs"],
-    contextFeatures: row.contextFeatures as LearningObservation["contextFeatures"],
-    measuredMetrics: row.measuredMetrics as LearningObservation["measuredMetrics"],
-    occurredAt: row.occurredAt.toISOString(),
-    observationHash: row.observationHash,
-  };
+async function routingMetrics(db: Db, boundary: PlanExecutionBoundary, contextClass: string, revisionIds: string[]) {
+  // Keep the evidence horizon tenant-wide. Filtering first would let rarely
+  // used capabilities reach back beyond the last 2,000 observed assignments.
+  const recent = db.select().from(learningObservations)
+    .where(eq(learningObservations.tenantId, boundary.tenantId))
+    .orderBy(desc(learningObservations.occurredAt), desc(learningObservations.id))
+    .limit(2_000).as("recent");
+  const evidence = await db.select({
+    agentProfileId: recent.agentProfileId,
+    agentRevisionId: recent.agentRevisionId,
+    capability: recent.capability,
+    nodeKind: recent.nodeKind,
+    contextClass: recent.contextClass,
+    outcomeClass: recent.outcomeClass,
+    verified: recent.verified,
+    sourceRefs: sql<LearningObservation["sourceRefs"]>`${recent.sourceRefs}`,
+    measuredMetrics: sql<LearningObservation["measuredMetrics"]>`${recent.measuredMetrics}`,
+  }).from(recent).where(and(
+    inArray(recent.agentRevisionId, revisionIds),
+    eq(recent.capability, boundary.capability),
+    eq(recent.nodeKind, boundary.nodeKind),
+    eq(recent.contextClass, contextClass),
+    eq(recent.verified, true),
+  )).orderBy(desc(recent.occurredAt), desc(recent.id));
+  return new Map(computeLearningMetrics(evidence).map(metric => [metric.agentRevisionId, metric]));
 }
 
 export interface ConfigureAgentProfileInput {
@@ -321,26 +325,33 @@ export async function requestWorkforceAssignment(params: {
   };
 
   return withTenant(params.tenantId, async (db) => {
-    await db.execute(sql`SELECT id FROM ${workObjectiveLoops} WHERE ${workObjectiveLoops.tenantId}=${params.tenantId} AND ${workObjectiveLoops.id}=${params.objectiveLoop.id} FOR SHARE`);
-    await db.execute(sql`SELECT id FROM ${workPlanRevisions} WHERE ${workPlanRevisions.tenantId}=${params.tenantId} AND ${workPlanRevisions.id}=${params.planRevisionId} FOR SHARE`);
-    await db.execute(sql`SELECT id FROM ${workObjectiveSteps} WHERE ${workObjectiveSteps.tenantId}=${params.tenantId} AND ${workObjectiveSteps.id}=${params.objectiveStepId} FOR UPDATE`);
-    const [objective] = await db.select({
-      loop: workObjectiveLoops,
-      dealOutcomePack: sql<boolean>`EXISTS (SELECT 1 FROM ${outcomePackRuns}
-        WHERE ${outcomePackRuns.tenantId}=${params.tenantId} AND ${outcomePackRuns.workId}=${params.workId}
-          AND ${outcomePackRuns.packId} IN ('deal_request_resolution','critical_deal_dependency_resolution','deal_to_verified_closing_readiness'))`,
+    // Lock in controller order and read only scheduling inputs. A full plan
+    // graph, snapshot, decision payload or prior observation can be large.
+    const [currentLoop] = await db.select({
+      revision: workObjectiveLoops.revision, state: workObjectiveLoops.state,
+      actionCount: workObjectiveLoops.actionCount, maxActions: workObjectiveLoops.maxActions,
+      queryCount: workObjectiveLoops.queryCount, maxQueries: workObjectiveLoops.maxQueries,
+      maxSteps: workObjectiveLoops.maxSteps, createdAt: workObjectiveLoops.createdAt, deadlineAt: workObjectiveLoops.deadlineAt,
     }).from(workObjectiveLoops).where(and(
       eq(workObjectiveLoops.tenantId, params.tenantId), eq(workObjectiveLoops.workId, params.workId), eq(workObjectiveLoops.id, params.objectiveLoop.id),
-    )).limit(1);
-    const currentLoop = objective?.loop;
+    )).limit(1).for("share");
     if (!currentLoop || currentLoop.revision !== params.objectiveLoop.revision || ["blocked", "completed", "failed", "cancelled"].includes(currentLoop.state)) {
       return { status: "blocked", reason: "The Objective generation is no longer schedulable.", ineligibility: { objective: ["OBJECTIVE_REVISION_STALE"] } as Record<string, string[]> };
     }
-    const [plan] = await db.select().from(workPlanRevisions).where(and(
+    const [plan] = await db.select({
+      id: workPlanRevisions.id, status: workPlanRevisions.status,
+      verticalKey: sql<unknown>`${workPlanRevisions.planningSnapshot}->'verticalKey'`,
+    }).from(workPlanRevisions).where(and(
       eq(workPlanRevisions.tenantId, params.tenantId), eq(workPlanRevisions.workId, params.workId), eq(workPlanRevisions.id, params.planRevisionId),
-    )).limit(1);
+    )).limit(1).for("share");
     if (!plan || plan.status !== "active") return { status: "blocked", reason: "The selected P6 PlanRevision is no longer current.", ineligibility: { plan: ["PLAN_SUPERSEDED"] } as Record<string, string[]> };
-    const [objectiveStep] = await db.select().from(workObjectiveSteps).where(and(
+    const [objectiveStep] = await db.select({
+      objectiveRevision: workObjectiveSteps.objectiveRevision, attemptNumber: workObjectiveSteps.attemptNumber,
+      executionRole: workObjectiveSteps.executionRole, executionState: workObjectiveSteps.executionState,
+      claimOwner: workObjectiveSteps.claimOwner,
+      budgetReservedAt: workObjectiveSteps.budgetReservedAt,
+      stepNumber: workObjectiveSteps.stepNumber,
+    }).from(workObjectiveSteps).where(and(
       eq(workObjectiveSteps.tenantId, params.tenantId),
       eq(workObjectiveSteps.id, params.objectiveStepId),
       eq(workObjectiveSteps.objectiveLoopId, params.objectiveLoop.id),
@@ -348,8 +359,11 @@ export async function requestWorkforceAssignment(params: {
       eq(workObjectiveSteps.planRevisionId, params.planRevisionId),
       eq(workObjectiveSteps.planNodeId, params.node.id),
       sql`${workObjectiveSteps.completedAt} IS NULL`,
-    )).limit(1);
+    )).limit(1).for("update");
     if (!objectiveStep) return { status: "blocked", reason: "The exact logical PlanNode attempt is no longer schedulable.", ineligibility: { step: ["PLAN_ATTEMPT_STALE"] } as Record<string, string[]> };
+    if (objectiveStep.executionState === "reconciliation_required") {
+      return { status: "blocked", reason: "Reconcile the previous action before dispatching another worker.", ineligibility: { effect: ["RECONCILIATION_REQUIRED"] } as Record<string, string[]> };
+    }
     // Preserve the historical-null boundary.  A pre-Scope-1 step does not gain
     // synthetic generation truth merely because it is observed by the upgraded
     // runtime; kernel-reserved steps always carry the exact revision.
@@ -362,29 +376,60 @@ export async function requestWorkforceAssignment(params: {
     // non-null attempt number.
     const nodeAttempt = exactAttempt ? objectiveStep.attemptNumber : null;
     if (objectiveRevision !== null && objectiveRevision !== currentLoop.revision) return { status: "blocked", reason: "The Objective revision changed before workforce assignment.", ineligibility: { step: ["OBJECTIVE_REVISION_STALE"] } as Record<string, string[]> };
-    let [existing] = await db.select().from(workforceAssignments).where(and(
-      eq(workforceAssignments.tenantId, params.tenantId), eq(workforceAssignments.planRevisionId, params.planRevisionId),
-      eq(workforceAssignments.planNodeId, params.node.id), inArray(workforceAssignments.state, [...ACTIVE_ASSIGNMENT_STATES]),
-    )).limit(1);
+    const [owner] = await db.select({
+      assignment: workforceAssignments, profile: agentProfiles, revision: agentProfileRevisions,
+      // The assignment already holds its reservation. Only other assignments
+      // of the same kind and Work count against its profile's remaining budget.
+      priorUsage: sql<number>`(SELECT count(*)::int FROM ${workforceAssignments} u
+        WHERE u.tenant_id=${params.tenantId} AND u.work_id=${params.workId}
+          AND u.agent_profile_id=${workforceAssignments.agentProfileId}
+          AND u.node_kind=${params.node.kind} AND u.id<>${workforceAssignments.id})`,
+      priorFailures: sql<number>`(SELECT count(*)::int FROM (
+        SELECT agent_profile_id, state, failure FROM ${workforceAssignments}
+        WHERE tenant_id=${params.tenantId} AND plan_revision_id=${params.planRevisionId} AND plan_node_id=${params.node.id}
+        ORDER BY created_at DESC, id DESC LIMIT 100
+      ) h WHERE h.agent_profile_id=${workforceAssignments.agentProfileId}
+          AND h.state='failed' AND h.failure->>'code'='WORKER_EXECUTION_FAILED')`,
+    }).from(workforceAssignments)
+      .innerJoin(agentProfiles, and(eq(agentProfiles.tenantId, workforceAssignments.tenantId),
+        eq(agentProfiles.id, workforceAssignments.agentProfileId)))
+      .innerJoin(agentProfileRevisions, and(eq(agentProfileRevisions.tenantId, workforceAssignments.tenantId),
+        eq(agentProfileRevisions.agentProfileId, agentProfiles.id), eq(agentProfileRevisions.id, workforceAssignments.agentRevisionId)))
+      .where(and(
+        eq(workforceAssignments.tenantId, params.tenantId), eq(workforceAssignments.planRevisionId, params.planRevisionId),
+        eq(workforceAssignments.planNodeId, params.node.id), inArray(workforceAssignments.state, [...ACTIVE_ASSIGNMENT_STATES]),
+      )).limit(1);
+    let existing = owner?.assignment;
+    if (!existing && objectiveStep.claimOwner && ["running", "claimed"].includes(objectiveStep.executionState ?? "")) {
+      // Profile and revision triggers retire the physical assignment directly.
+      // Under the step lock, recover only its matching abandoned logical claim.
+      const [prior] = await db.select().from(workforceAssignments).where(and(
+        eq(workforceAssignments.tenantId, params.tenantId), eq(workforceAssignments.workId, params.workId),
+        eq(workforceAssignments.objectiveStepId, params.objectiveStepId),
+        eq(workforceAssignments.planRevisionId, params.planRevisionId), eq(workforceAssignments.planNodeId, params.node.id),
+      )).orderBy(desc(workforceAssignments.createdAt), desc(workforceAssignments.id)).limit(1);
+      if (prior?.state === "reassigned" && (prior.reassignmentReason === "AGENT_DISABLED" || prior.reassignmentReason === "AGENT_REVISION_SUPERSEDED")) {
+        if (await assignmentHasAmbiguousEffectTx(db, prior)) {
+          await holdForReconciliationTx(db, prior);
+          return { status: "blocked", reason: "Reconcile the previous action before dispatching another worker.", ineligibility: { effect: ["RECONCILIATION_REQUIRED"] } as Record<string, string[]> };
+        }
+        await releaseAssignmentStepTx(db, prior, objectiveStep.claimOwner);
+      }
+    }
+    if (existing && (existing.objectiveStepId !== params.objectiveStepId || existing.capability !== capability
+        || existing.nodeKind !== params.node.kind || existing.objectiveLoopId !== params.objectiveLoop.id)) {
+      return { status: "blocked", reason: "Another logical attempt owns this PlanNode.", ineligibility: { step: ["PLAN_ATTEMPT_STALE"] } as Record<string, string[]> };
+    }
     if (existing && (existing.state === "claimed" || existing.state === "running") && existing.leaseUntil && existing.leaseUntil <= new Date()) {
       if (await assignmentHasAmbiguousEffectTx(db, existing)) {
-        await db.update(workforceAssignments).set({
-          state: "waiting", leaseOwner: null, leaseUntil: null,
-          failure: { code: "AMBIGUOUS_EXTERNAL_OUTCOME", recovery: "RECONCILE", priorLeaseOwner: existing.leaseOwner }, updatedAt: new Date(),
-        }).where(and(eq(workforceAssignments.id, existing.id), eq(workforceAssignments.state, existing.state)));
-        if (existing.objectiveStepId) await db.update(workObjectiveSteps).set({
-          executionState: "reconciliation_required", claimOwner: null, claimUntil: null,
-          failure: { code: "AMBIGUOUS_EXTERNAL_OUTCOME", recovery: "RECONCILE" },
-        }).where(and(eq(workObjectiveSteps.tenantId, params.tenantId), eq(workObjectiveSteps.id, existing.objectiveStepId), sql`${workObjectiveSteps.completedAt} IS NULL`));
+        await holdForReconciliationTx(db, existing);
         return { status: "blocked", reason: "The expired worker crossed an ambiguous external-effect boundary; reconciliation is required.", ineligibility: { effect: ["RECONCILIATION_REQUIRED"] } as Record<string, string[]> };
       }
       await db.update(workforceAssignments).set({
         state: "reassigned", completedAt: new Date(), leaseOwner: null, leaseUntil: null,
         reassignmentReason: "LEASE_EXPIRED", failure: { code: "LEASE_EXPIRED", priorLeaseOwner: existing.leaseOwner }, updatedAt: new Date(),
       }).where(and(eq(workforceAssignments.id, existing.id), eq(workforceAssignments.state, existing.state)));
-      if (existing.objectiveStepId) await db.update(workObjectiveSteps).set({ executionState: "scheduled", claimOwner: null, claimUntil: null }).where(and(
-        eq(workObjectiveSteps.tenantId, params.tenantId), eq(workObjectiveSteps.id, existing.objectiveStepId), sql`${workObjectiveSteps.completedAt} IS NULL`,
-      ));
+      await releaseAssignmentStepTx(db, existing);
       existing = undefined;
     }
     // P6 counters reserve operations before execution. Equality is valid only
@@ -395,11 +440,52 @@ export async function requestWorkforceAssignment(params: {
       || (!objectiveStep.budgetReservedAt && params.node.kind === "action" && currentLoop.actionCount >= currentLoop.maxActions)
       || (!objectiveStep.budgetReservedAt && params.node.kind === "query" && currentLoop.queryCount >= currentLoop.maxQueries)
       || Date.now() >= currentLoop.deadlineAt.getTime();
+    const candidateFor = (
+      profile: typeof agentProfiles.$inferSelect,
+      revision: typeof agentProfileRevisions.$inferSelect,
+      usage: { currentLoad: number; actions: number; queries: number; repeatedFailures: number; preference: number },
+    ): WorkforceCandidate => {
+      const shapedRevision = revisionShape(revision);
+      return {
+        profile: profileShape(profile), revision: shapedRevision, currentLoad: usage.currentLoad,
+        budgetUsage: {
+          actions: usage.actions, queries: usage.queries, replans: 0, plannerCalls: 0,
+          wallClockMs: 0, knownCostUsd: null, knownTokens: null,
+        },
+        p6BudgetCeilings: {
+          maxActions: currentLoop.maxActions, maxQueries: currentLoop.maxQueries,
+          maxReplans: currentLoop.maxSteps, maxPlannerCalls: currentLoop.maxSteps,
+          maxWallClockMs: Math.max(1, currentLoop.deadlineAt.getTime() - currentLoop.createdAt.getTime()),
+          maxKnownCostUsd: null, maxKnownTokens: null,
+        },
+        metric: null, routeAvailable: routeAvailable(shapedRevision.modelRoute),
+        repeatedWorkerFailures: usage.repeatedFailures, promotedRoutingPreference: usage.preference,
+      };
+    };
+    // A replay creates no new reservation. Validate the pinned owner and its
+    // usage from one snapshot, without locking unrelated profiles. Physical
+    // capacity is always enforced under the profile lock at claim time.
+    const existingEligibility = existing && owner ? evaluateAssignmentEligibility(boundary,
+      candidateFor(owner.profile, owner.revision, {
+        actions: params.node.kind === "action" ? owner.priorUsage : 0,
+        queries: params.node.kind === "query" ? owner.priorUsage : 0,
+        repeatedFailures: owner.priorFailures, currentLoad: 0, preference: 0,
+      })) : null;
+    if (existing && !globalBudgetExhausted && existingEligibility?.eligible) {
+      return { status: "assigned", assignment: existing, score: existing.assignmentScore as AssignmentScore, created: false };
+    }
+    if (existing && await assignmentHasAmbiguousEffectTx(db, existing)) {
+      await holdForReconciliationTx(db, existing);
+      return { status: "blocked", reason: "Reconcile the previous action before dispatching another worker.", ineligibility: { effect: ["RECONCILIATION_REQUIRED"] } as Record<string, string[]> };
+    }
     if (globalBudgetExhausted) {
-      if (existing) await db.update(workforceAssignments).set({
-        state: "reassigned", completedAt: new Date(), leaseOwner: null, leaseUntil: null,
-        reassignmentReason: "AUTONOMY_BUDGET_EXHAUSTED", failure: { code: "AUTONOMY_BUDGET_EXHAUSTED" }, updatedAt: new Date(),
-      }).where(and(eq(workforceAssignments.id, existing.id), inArray(workforceAssignments.state, [...ACTIVE_ASSIGNMENT_STATES])));
+      if (existing) {
+        await db.update(workforceAssignments).set({
+          state: "reassigned", completedAt: new Date(), leaseOwner: null, leaseUntil: null,
+          reassignmentReason: "AUTONOMY_BUDGET_EXHAUSTED", failure: { code: "AUTONOMY_BUDGET_EXHAUSTED" }, updatedAt: new Date(),
+        }).where(and(eq(workforceAssignments.id, existing.id), inArray(workforceAssignments.state, [...ACTIVE_ASSIGNMENT_STATES])));
+        await releaseAssignmentStepTx(db, existing);
+      }
       return { status: "unassigned", reason: "The Objective's current global operation budget or deadline is exhausted.", ineligibility: { objective: ["AUTONOMY_BUDGET_EXHAUSTED"] } as Record<string, string[]> };
     }
     const profiles = await db.select({ profile: agentProfiles, revision: agentProfileRevisions }).from(agentProfiles)
@@ -418,36 +504,33 @@ export async function requestWorkforceAssignment(params: {
         .for("update");
     }
     const learningIds = profiles.map((row) => row.revision.learningRevisionId).filter((id): id is string => Boolean(id));
-    const [loadRows, profileUsageRows, observationRows, previousRows, historyRows, promotedLearningRows] = await Promise.all([
-      db.select({ agentProfileId: workforceAssignments.agentProfileId, count: sql<number>`count(*)::int` }).from(workforceAssignments)
-        .innerJoin(works, and(eq(works.tenantId, workforceAssignments.tenantId), eq(works.id, workforceAssignments.workId)))
-        .where(and(eq(workforceAssignments.tenantId, params.tenantId),
-          inArray(workforceAssignments.state, [...RUNNING_ASSIGNMENT_STATES]),
-          notInArray(works.status, ["blocked", "completed", "failed", "cancelled"])))
-        .groupBy(workforceAssignments.agentProfileId),
-      db.select({
-        agentProfileId: workforceAssignments.agentProfileId,
-        actions: sql<number>`count(*) FILTER (WHERE ${workforceAssignments.nodeKind} = 'action')::int`,
-        queries: sql<number>`count(*) FILTER (WHERE ${workforceAssignments.nodeKind} = 'query')::int`,
-      }).from(workforceAssignments).where(and(
-        eq(workforceAssignments.tenantId, params.tenantId), eq(workforceAssignments.workId, params.workId),
-      )).groupBy(workforceAssignments.agentProfileId),
-      db.select().from(learningObservations).where(eq(learningObservations.tenantId, params.tenantId))
-        .orderBy(desc(learningObservations.occurredAt)).limit(2_000),
-      db.select().from(workforceAssignments).where(and(eq(workforceAssignments.tenantId, params.tenantId), eq(workforceAssignments.planRevisionId, params.planRevisionId), eq(workforceAssignments.planNodeId, params.node.id)))
-        .orderBy(desc(workforceAssignments.createdAt)).limit(1),
-      db.select({ agentProfileId: workforceAssignments.agentProfileId, state: workforceAssignments.state, failure: workforceAssignments.failure })
-        .from(workforceAssignments).where(and(eq(workforceAssignments.tenantId, params.tenantId), eq(workforceAssignments.planRevisionId, params.planRevisionId), eq(workforceAssignments.planNodeId, params.node.id)))
-        .orderBy(desc(workforceAssignments.createdAt)).limit(100),
-      learningIds.length > 0
-        ? db.select().from(learningRevisions).where(and(eq(learningRevisions.tenantId, params.tenantId), inArray(learningRevisions.id, learningIds)))
-        : Promise.resolve([]),
-    ]);
+    // These reads share a transaction client and run serially on PostgreSQL.
+    const loadRows = await db.select({ agentProfileId: workforceAssignments.agentProfileId, count: sql<number>`count(*)::int` }).from(workforceAssignments)
+      .innerJoin(works, and(eq(works.tenantId, workforceAssignments.tenantId), eq(works.id, workforceAssignments.workId)))
+      .where(and(eq(workforceAssignments.tenantId, params.tenantId),
+        inArray(workforceAssignments.state, [...RUNNING_ASSIGNMENT_STATES]),
+        notInArray(works.status, ["blocked", "completed", "failed", "cancelled"])))
+      .groupBy(workforceAssignments.agentProfileId);
+    const profileUsageRows = await db.select({
+      agentProfileId: workforceAssignments.agentProfileId,
+      actions: sql<number>`count(*) FILTER (WHERE ${workforceAssignments.nodeKind} = 'action')::int`,
+      queries: sql<number>`count(*) FILTER (WHERE ${workforceAssignments.nodeKind} = 'query')::int`,
+    }).from(workforceAssignments).where(and(
+      eq(workforceAssignments.tenantId, params.tenantId), eq(workforceAssignments.workId, params.workId),
+    )).groupBy(workforceAssignments.agentProfileId);
+    const historyRows = await db.select({
+      id: workforceAssignments.id, agentProfileId: workforceAssignments.agentProfileId, state: workforceAssignments.state,
+      failure: workforceAssignments.failure, reassignmentReason: workforceAssignments.reassignmentReason,
+    })
+      .from(workforceAssignments).where(and(eq(workforceAssignments.tenantId, params.tenantId), eq(workforceAssignments.planRevisionId, params.planRevisionId), eq(workforceAssignments.planNodeId, params.node.id)))
+      .orderBy(desc(workforceAssignments.createdAt), desc(workforceAssignments.id)).limit(100);
+    const promotedLearningRows = learningIds.length > 0
+      ? await db.select({ id: learningRevisions.id, guidance: learningRevisions.guidance }).from(learningRevisions)
+        .where(and(eq(learningRevisions.tenantId, params.tenantId), inArray(learningRevisions.id, learningIds)))
+      : [];
     const loads = new Map(loadRows.map((row) => [row.agentProfileId, row.count]));
     const profileUsage = new Map(profileUsageRows.map((row) => [row.agentProfileId, row]));
-    const snapshot = plan.planningSnapshot as PlanningWorldSnapshot;
-    const contextClass = `${typeof snapshot.verticalKey === "string" ? snapshot.verticalKey : "unknown"}:${params.node.kind}`;
-    const metrics = computeLearningMetrics(observationRows.map(observationShape));
+    const contextClass = `${typeof plan.verticalKey === "string" ? plan.verticalKey : "unknown"}:${params.node.kind}`;
     const promotedLearning = new Map(promotedLearningRows.map((row) => [row.id, row.guidance as { routingPreferences?: Record<string, number> }]));
     const repeatedFailures = new Map<string, number>();
     for (const row of historyRows) {
@@ -457,56 +540,17 @@ export async function requestWorkforceAssignment(params: {
         repeatedFailures.set(row.agentProfileId, (repeatedFailures.get(row.agentProfileId) ?? 0) + 1);
       }
     }
-    const candidates: WorkforceCandidate[] = profiles.map(({ profile, revision }) => {
-      const shapedRevision = revisionShape(revision);
-      const metric = metrics.find((item) => item.agentRevisionId === revision.id && item.capability === capability && item.nodeKind === params.node.kind && item.contextClass === contextClass) ?? null;
-      return {
-        profile: profileShape(profile),
-        revision: shapedRevision,
-        currentLoad: loads.get(profile.id) ?? 0,
-        budgetUsage: {
-          // Profile autonomy is scoped to work assigned to this profile. The
-          // Objective's global reservations, planner calls and deadline are
-          // enforced by P6; charging them to every specialist makes later
-          // capabilities permanently unroutable after another worker runs.
-          actions: profileUsage.get(profile.id)?.actions ?? 0,
-          queries: profileUsage.get(profile.id)?.queries ?? 0,
-          replans: 0,
-          plannerCalls: 0,
-          wallClockMs: 0,
-          knownCostUsd: null,
-          knownTokens: null,
-        },
-        p6BudgetCeilings: {
-          maxActions: currentLoop.maxActions,
-          maxQueries: currentLoop.maxQueries,
-          maxReplans: currentLoop.maxSteps,
-          maxPlannerCalls: currentLoop.maxSteps,
-          maxWallClockMs: Math.max(1, currentLoop.deadlineAt.getTime() - currentLoop.createdAt.getTime()),
-          maxKnownCostUsd: null,
-          maxKnownTokens: null,
-        },
-        metric,
-        routeAvailable: routeAvailable(shapedRevision.modelRoute),
-        repeatedWorkerFailures: repeatedFailures.get(profile.id) ?? 0,
-        promotedRoutingPreference: shapedRevision.learningRevisionId
-          ? promotedLearning.get(shapedRevision.learningRevisionId)?.routingPreferences?.[capability] ?? 0
-          : 0,
-      };
-    });
-    boundary.currentPlanRevisionId = plan.id;
+    const candidates = profiles.map(({ profile, revision }) => candidateFor(profile, revision, {
+      currentLoad: loads.get(profile.id) ?? 0,
+      actions: profileUsage.get(profile.id)?.actions ?? 0,
+      queries: profileUsage.get(profile.id)?.queries ?? 0,
+      repeatedFailures: repeatedFailures.get(profile.id) ?? 0,
+      preference: revision.learningRevisionId
+        ? promotedLearning.get(revision.learningRevisionId)?.routingPreferences?.[capability] ?? 0
+        : 0,
+    }));
     if (existing) {
       const currentCandidate = candidates.find((candidate) => candidate.profile.id === existing!.agentProfileId && candidate.revision.id === existing!.agentRevisionId);
-      const existingCandidate = currentCandidate ? { ...currentCandidate, currentLoad: Math.max(0, currentCandidate.currentLoad - 1), budgetUsage: {
-        ...currentCandidate.budgetUsage,
-        actions: Math.max(0, currentCandidate.budgetUsage.actions - (existing.nodeKind === "action" ? 1 : 0)),
-        queries: Math.max(0, currentCandidate.budgetUsage.queries - (existing.nodeKind === "query" ? 1 : 0)),
-      } } : null;
-      const existingEligibility = existingCandidate ? evaluateAssignmentEligibility(boundary, existingCandidate) : null;
-      if (existingEligibility && (existingEligibility.eligible
-        || existingEligibility.reasons.every(reason => reason === "CONCURRENCY_LIMIT_REACHED"))) {
-        return { status: "assigned", assignment: existing, score: existing.assignmentScore as AssignmentScore, created: false };
-      }
       const reasons = existingEligibility?.reasons ?? ["REVISION_INACTIVE"];
       const reassignmentReason: WorkforceReassignmentReason = reasons.includes("MODEL_ROUTE_UNAVAILABLE") ? "MODEL_ROUTE_UNAVAILABLE"
         : reasons.includes("AUTONOMY_BUDGET_EXHAUSTED") ? "AUTONOMY_BUDGET_EXHAUSTED"
@@ -517,22 +561,31 @@ export async function requestWorkforceAssignment(params: {
         state: "reassigned", completedAt: new Date(), leaseOwner: null, leaseUntil: null,
         reassignmentReason, failure: { code: reassignmentReason, eligibility: reasons }, updatedAt: new Date(),
       }).where(and(eq(workforceAssignments.id, existing.id), inArray(workforceAssignments.state, [...ACTIVE_ASSIGNMENT_STATES])));
+      await releaseAssignmentStepTx(db, existing);
       existing = undefined;
       for (const candidate of candidates) {
         if (candidate.profile.id === currentCandidate?.profile.id) candidate.currentLoad = Math.max(0, candidate.currentLoad - 1);
       }
     }
     const evaluations = candidates.map((candidate) => ({ candidate, eligibility: evaluateAssignmentEligibility(boundary, candidate) }));
-    const immediatelyAvailable = rankEligibleWorkers(boundary, candidates);
+    const available = evaluations.filter(({ eligibility }) => eligibility.eligible);
     const capacityOnly = evaluations.filter(({ eligibility }) =>
       eligibility.reasons.length === 1 && eligibility.reasons[0] === "CONCURRENCY_LIMIT_REACHED");
+    // Replaying a valid assignment requires only hard checks. For a new
+    // assignment score only the workers that can participate in this ranking.
+    const contenders = available.length ? available : capacityOnly;
+    if (contenders.length) {
+      const metrics = await routingMetrics(db, boundary, contextClass, contenders.map(({ candidate }) => candidate.revision.id));
+      for (const { candidate } of contenders) candidate.metric = metrics.get(candidate.revision.id) ?? null;
+    }
     // A saturated profile can own a queued assignment. Capacity is a temporary
     // physical claim constraint, not a terminal decision about the Work.
-    const ranked = immediatelyAvailable.length ? immediatelyAvailable : rankEligibleWorkers(boundary, capacityOnly.map(
-      ({ candidate }) => ({ ...candidate, currentLoad: 0 }),
-    )).map(item => ({
-      ...item, score: { ...item.score, currentLoad: loads.get(item.candidate.profile.id) ?? 0 },
-    })).sort((left, right) => compareAssignmentScores(left.score, right.score));
+    const ranked = available.length
+      ? rankEligibleWorkers(boundary, available.map(({ candidate }) => candidate))
+      : rankEligibleWorkers(boundary, capacityOnly.map(({ candidate }) => ({ ...candidate, currentLoad: 0 })))
+        .map(item => ({
+          ...item, score: { ...item.score, currentLoad: loads.get(item.candidate.profile.id) ?? 0 },
+        })).sort((left, right) => compareAssignmentScores(left.score, right.score));
     if (ranked.length === 0) {
       const ineligibility = Object.fromEntries(evaluations.map(({ candidate, eligibility }) => [candidate.profile.id, eligibility.reasons]));
       return {
@@ -542,7 +595,7 @@ export async function requestWorkforceAssignment(params: {
       };
     }
     const winner = ranked[0]!;
-    const previous = previousRows[0];
+    const previous = historyRows[0];
     const [assignment] = await db.insert(workforceAssignments).values({
       tenantId: params.tenantId,
       workId: params.workId,
@@ -583,10 +636,41 @@ export async function requestWorkforceAssignment(params: {
       lane: "interactive",
       // The checks and waits of these Outcome Packs are continuations of the
       // original interactive controller. New planning cannot jump that queue.
-      priority: objective?.dealOutcomePack && params.node.kind !== "action" ? 100 : 20,
+      priority: params.node.kind === "action" ? 20 : sql<number>`CASE WHEN EXISTS (
+        SELECT 1 FROM ${outcomePackRuns}
+        WHERE ${outcomePackRuns.tenantId}=${params.tenantId} AND ${outcomePackRuns.workId}=${params.workId}
+          AND ${outcomePackRuns.packId} IN ('deal_request_resolution','critical_deal_dependency_resolution','deal_to_verified_closing_readiness')
+      ) THEN 100 ELSE 20 END`,
     }).onConflictDoNothing();
     return { status: "assigned", assignment, score: winner.score, created: true };
   });
+}
+
+/** Preserve the same Step -> Assignment lock order as claim and heartbeat.
+ * Assignment identity is immutable. Recheck ownership when locking it next. */
+async function lockAssignmentStepTx(db: Db, tenantId: string, assignmentId: string, leaseOwner?: string) {
+  const identity = db.select({ id: workforceAssignments.objectiveStepId }).from(workforceAssignments).where(and(
+    eq(workforceAssignments.tenantId, tenantId), eq(workforceAssignments.id, assignmentId),
+    leaseOwner === undefined ? undefined : eq(workforceAssignments.leaseOwner, leaseOwner),
+  ));
+  const [step] = await db.select({
+    id: workObjectiveSteps.id, completedAt: workObjectiveSteps.completedAt, executionRole: workObjectiveSteps.executionRole,
+    iterationOutcome: workObjectiveSteps.iterationOutcome, domainActionId: workObjectiveSteps.domainActionId,
+    failure: workObjectiveSteps.failure, decisionReason: workObjectiveSteps.decisionReason,
+    claimOwner: workObjectiveSteps.claimOwner, stepNumber: workObjectiveSteps.stepNumber,
+  }).from(workObjectiveSteps).where(and(
+    eq(workObjectiveSteps.tenantId, tenantId), eq(workObjectiveSteps.id, identity),
+  )).limit(1).for("update");
+  return step;
+}
+
+async function releaseAssignmentStepTx(db: Db, assignment: typeof workforceAssignments.$inferSelect, owner = assignment.leaseOwner) {
+  if (!owner || !assignment.objectiveStepId) return;
+  await db.update(workObjectiveSteps).set({ executionState: "scheduled", claimOwner: null, claimUntil: null }).where(and(
+    eq(workObjectiveSteps.tenantId, assignment.tenantId), eq(workObjectiveSteps.id, assignment.objectiveStepId),
+    eq(workObjectiveSteps.claimOwner, owner), inArray(workObjectiveSteps.executionState, ["claimed", "running"]),
+    sql`${workObjectiveSteps.completedAt} IS NULL`,
+  ));
 }
 
 /** Human-governed relinquishment. The next ObjectiveLoop pass creates a new
@@ -611,10 +695,10 @@ export async function reassignWorkforceAssignment(params: {
   const note = params.note?.trim();
   if (note && Buffer.byteLength(note, "utf8") > 2_000) throw new Error("Workforce reassignment note exceeds the governed bound");
   return withTenant(params.tenantId, async (db) => {
-    await db.execute(sql`SELECT id FROM ${workforceAssignments} WHERE ${workforceAssignments.tenantId}=${params.tenantId} AND ${workforceAssignments.id}=${params.assignmentId} FOR UPDATE`);
+    const step = await lockAssignmentStepTx(db, params.tenantId, params.assignmentId);
     const [assignment] = await db.select().from(workforceAssignments).where(and(
       eq(workforceAssignments.tenantId, params.tenantId), eq(workforceAssignments.id, params.assignmentId),
-    )).limit(1);
+    )).limit(1).for("update");
     if (!assignment) throw new Error("WorkforceAssignment was not found in the authenticated tenant");
     if (assignment.state === "reassigned" && assignment.reassignmentReason === "OPERATOR_REQUESTED") return assignment;
     if (![...ACTIVE_ASSIGNMENT_STATES].includes(assignment.state as (typeof ACTIVE_ASSIGNMENT_STATES)[number])) {
@@ -630,9 +714,18 @@ export async function reassignWorkforceAssignment(params: {
       updatedAt: new Date(),
     }).where(and(eq(workforceAssignments.id, assignment.id), inArray(workforceAssignments.state, [...ACTIVE_ASSIGNMENT_STATES]))).returning();
     if (!updated) throw new Error("WorkforceAssignment reassignment lost its ownership race");
+    if (step && !step.completedAt && step.claimOwner === assignment.leaseOwner) {
+      if (await assignmentHasAmbiguousEffectTx(db, assignment)) {
+        // The operator relinquished this worker, not the uncertainty about
+        // what the destination already did. Preserve the operator's record.
+        await holdForReconciliationTx(db, updated);
+        return updated;
+      }
+      await releaseAssignmentStepTx(db, assignment);
+    }
     if (updated.objectiveLoopId) {
-      const [loop] = await db.select().from(workObjectiveLoops).where(and(eq(workObjectiveLoops.tenantId, params.tenantId), eq(workObjectiveLoops.id, updated.objectiveLoopId))).limit(1);
-      const [step] = updated.objectiveStepId ? await db.select().from(workObjectiveSteps).where(and(eq(workObjectiveSteps.tenantId, params.tenantId), eq(workObjectiveSteps.id, updated.objectiveStepId))).limit(1) : [];
+      const [loop] = await db.select({ id: workObjectiveLoops.id, revision: workObjectiveLoops.revision, state: workObjectiveLoops.state })
+        .from(workObjectiveLoops).where(and(eq(workObjectiveLoops.tenantId, params.tenantId), eq(workObjectiveLoops.id, updated.objectiveLoopId))).limit(1);
       if (loop && !["blocked", "completed", "failed", "cancelled"].includes(loop.state)) {
         await db.insert(jobs).values({
           tenantId: params.tenantId,
@@ -660,19 +753,39 @@ export type WorkforceClaimResult =
   | { status: "capacity" | "busy" | "expired" | "reassigned" | "reconciliation_required" | "invalid" | "terminal"; reason: string };
 
 async function assignmentHasAmbiguousEffectTx(db: Db, assignment: typeof workforceAssignments.$inferSelect): Promise<boolean> {
-  if (assignment.nodeKind !== "action") return false;
-  const [step] = assignment.objectiveStepId ? await db.select({ domainActionId: workObjectiveSteps.domainActionId }).from(workObjectiveSteps).where(and(
-    eq(workObjectiveSteps.tenantId, assignment.tenantId),
-    eq(workObjectiveSteps.id, assignment.objectiveStepId),
-  )).limit(1) : [];
-  const actionId = assignment.domainActionId ?? step?.domainActionId;
-  if (!actionId) return false;
-  const [[action], [effect]] = await Promise.all([
-    db.select({ status: domainActions.status }).from(domainActions).where(and(eq(domainActions.tenantId, assignment.tenantId), eq(domainActions.id, actionId))).limit(1),
-    db.select({ status: businessEffects.status }).from(businessEffects).where(and(eq(businessEffects.tenantId, assignment.tenantId), eq(businessEffects.domainActionId, actionId))).limit(1),
-  ]);
-  if (effect && ["executing", "executed", "partially_verified", "unverified", "reconciliation_required"].includes(effect.status)) return true;
-  return action?.status === "executing" || (action?.status === "completed" && effect?.status !== "verified");
+  if (assignment.nodeKind !== "action" || (!assignment.domainActionId && !assignment.objectiveStepId)) return false;
+  const actions = await db.select({
+    status: domainActions.status, effectStatus: businessEffects.status,
+  }).from(domainActions).leftJoin(businessEffects, and(
+    eq(businessEffects.tenantId, domainActions.tenantId), eq(businessEffects.domainActionId, domainActions.id),
+  )).where(and(
+    eq(domainActions.tenantId, assignment.tenantId), eq(domainActions.workId, assignment.workId),
+    // A crash can leave the action's step link committed before finishIteration
+    // has recorded the reverse link on the step or the assignment.
+    assignment.domainActionId ? eq(domainActions.id, assignment.domainActionId) :
+      sql`(${domainActions.objectiveStepId} = ${assignment.objectiveStepId} OR ${domainActions.id} = (
+        SELECT s.domain_action_id FROM ${workObjectiveSteps} s
+        WHERE s.tenant_id = ${assignment.tenantId} AND s.id = ${assignment.objectiveStepId}
+      ))`,
+  ));
+  return actions.some(action => action.status === "executing"
+    || (action.status === "completed" && action.effectStatus !== "verified")
+    || ["executing", "executed", "partially_verified", "unverified", "reconciliation_required"].includes(action.effectStatus ?? ""));
+}
+
+async function holdForReconciliationTx(db: Db, assignment: typeof workforceAssignments.$inferSelect) {
+  const failure = { code: "AMBIGUOUS_EXTERNAL_OUTCOME", recovery: "RECONCILE" };
+  if (assignment.state !== "reassigned") {
+    await db.update(workforceAssignments).set({
+      state: "waiting", leaseOwner: null, leaseUntil: null,
+      failure: { ...failure, priorLeaseOwner: assignment.leaseOwner }, updatedAt: new Date(),
+    }).where(and(eq(workforceAssignments.tenantId, assignment.tenantId), eq(workforceAssignments.id, assignment.id),
+      eq(workforceAssignments.state, assignment.state)));
+  }
+  if (assignment.objectiveStepId) await db.update(workObjectiveSteps).set({
+    executionState: "reconciliation_required", claimOwner: null, claimUntil: null, failure,
+  }).where(and(eq(workObjectiveSteps.tenantId, assignment.tenantId), eq(workObjectiveSteps.id, assignment.objectiveStepId),
+    sql`${workObjectiveSteps.completedAt} IS NULL`));
 }
 
 export async function claimWorkforceAssignment(params: {
@@ -687,6 +800,9 @@ export async function claimWorkforceAssignment(params: {
     // exclusive locks in this same Objective -> Plan -> Step -> Assignment order.
     // Reading identity first is safe because assignment history cannot be deleted.
     const [identity] = await db.select({
+      state: workforceAssignments.state,
+      leaseOwner: workforceAssignments.leaseOwner,
+      leaseUntil: workforceAssignments.leaseUntil,
       planRevisionId: workforceAssignments.planRevisionId,
       objectiveLoopId: workforceAssignments.objectiveLoopId,
       objectiveStepId: workforceAssignments.objectiveStepId,
@@ -696,6 +812,12 @@ export async function claimWorkforceAssignment(params: {
       eq(workforceAssignments.id, params.assignmentId),
     )).limit(1);
     if (!identity) return { status: "invalid", reason: "Assignment is not in the authenticated tenant." };
+    // Reject a competing delivery at the committed snapshot. A refusal
+    // grants no authority. Every actual grant still checks all locked rows.
+    if ((identity.state === "running" || identity.state === "claimed") && identity.leaseOwner !== owner
+        && identity.leaseUntil && identity.leaseUntil > new Date()) {
+      return { status: "busy", reason: "Assignment has a current lease owner." };
+    }
     if (identity.objectiveLoopId) {
       await db.execute(sql`SELECT id FROM ${workObjectiveLoops} WHERE ${workObjectiveLoops.tenantId}=${params.tenantId} AND ${workObjectiveLoops.id}=${identity.objectiveLoopId} FOR SHARE`);
     }
@@ -714,26 +836,21 @@ export async function claimWorkforceAssignment(params: {
     )).limit(1).for("update");
     if (!assignment) return { status: "invalid", reason: "Assignment is not in the authenticated tenant." };
     if (["completed", "failed", "cancelled", "reassigned"].includes(assignment.state)) return { status: "terminal", reason: `Assignment is ${assignment.state}.` };
-    if ((assignment.state === "claimed" || assignment.state === "running") && assignment.leaseOwner !== owner) {
-      if (assignment.leaseUntil && assignment.leaseUntil > new Date()) return { status: "busy", reason: "Assignment has a current lease owner." };
+    const leased = assignment.state === "claimed" || assignment.state === "running";
+    if (leased && assignment.leaseUntil && assignment.leaseUntil > new Date()) {
+      if (assignment.leaseOwner !== owner) return { status: "busy", reason: "Assignment has a current lease owner." };
+    } else if (leased) {
+      // An expired worker cannot turn a replay into a new grant, even when
+      // the delivery carries its original owner token.
       if (await assignmentHasAmbiguousEffectTx(db, assignment)) {
-        await db.update(workforceAssignments).set({
-          state: "waiting", leaseOwner: null, leaseUntil: null,
-          failure: { code: "AMBIGUOUS_EXTERNAL_OUTCOME", recovery: "RECONCILE", priorLeaseOwner: assignment.leaseOwner }, updatedAt: new Date(),
-        }).where(eq(workforceAssignments.id, assignment.id));
-        if (assignment.objectiveStepId) await db.update(workObjectiveSteps).set({
-          executionState: "reconciliation_required", claimOwner: null, claimUntil: null,
-          failure: { code: "AMBIGUOUS_EXTERNAL_OUTCOME", recovery: "RECONCILE" },
-        }).where(and(eq(workObjectiveSteps.tenantId, params.tenantId), eq(workObjectiveSteps.id, assignment.objectiveStepId), sql`${workObjectiveSteps.completedAt} IS NULL`));
+        await holdForReconciliationTx(db, assignment);
         return { status: "reconciliation_required", reason: "The expired lease crossed an ambiguous external-effect boundary; reconciliation is required and retry is forbidden." };
       }
       await db.update(workforceAssignments).set({
         state: "reassigned", completedAt: new Date(), leaseOwner: null, leaseUntil: null,
         reassignmentReason: "LEASE_EXPIRED", failure: { code: "LEASE_EXPIRED", priorLeaseOwner: assignment.leaseOwner }, updatedAt: new Date(),
       }).where(eq(workforceAssignments.id, assignment.id));
-      if (assignment.objectiveStepId) await db.update(workObjectiveSteps).set({
-        executionState: "scheduled", claimOwner: null, claimUntil: null,
-      }).where(and(eq(workObjectiveSteps.tenantId, params.tenantId), eq(workObjectiveSteps.id, assignment.objectiveStepId), sql`${workObjectiveSteps.completedAt} IS NULL`));
+      await releaseAssignmentStepTx(db, assignment);
       return { status: "expired", reason: "Expired assignment was preserved as reassignment history." };
     }
     const [scope] = await db.select({
@@ -777,12 +894,21 @@ export async function claimWorkforceAssignment(params: {
       ))
       .innerJoin(works, and(eq(works.id, workforceAssignments.workId), eq(works.tenantId, workforceAssignments.tenantId)))
       .where(and(eq(workforceAssignments.tenantId, params.tenantId), eq(workforceAssignments.id, assignment.id))).limit(1);
+    if (scope?.stepExecutionState === "reconciliation_required") {
+      return { status: "reconciliation_required", reason: "Reconcile the previous action before dispatching another worker." };
+    }
+    if (assignment.state === "waiting") return { status: "busy", reason: "Assignment is waiting for a durable observation." };
     if (!scope || scope.planStatus !== "active" || scope.profileStatus !== "enabled" || scope.revisionStatus !== "active" || scope.revisionProfileId !== assignment.agentProfileId
       || scope.stepCompletedAt !== null || ["blocked", "completed", "failed", "cancelled"].includes(scope.loopState)
       || ["completed", "failed", "cancelled"].includes(scope.workStatus)
       || (assignment.objectiveRevision !== null && assignment.objectiveRevision !== scope.loopRevision)
       || (scope.stepObjectiveRevision !== null && scope.stepObjectiveRevision !== scope.loopRevision)
       || (assignment.nodeAttempt !== null && assignment.nodeAttempt !== scope.stepAttemptNumber)) {
+      if (assignment.state === "running" && await assignmentHasAmbiguousEffectTx(db, assignment)) {
+        await holdForReconciliationTx(db, assignment);
+        return { status: "reconciliation_required", reason: "Reconcile the previous action before dispatching another worker." };
+      }
+      await releaseAssignmentStepTx(db, assignment);
       await db.update(workforceAssignments).set({ state: "cancelled", completedAt: new Date(), leaseOwner: null, leaseUntil: null, failure: { code: "ASSIGNMENT_SCOPE_STALE" }, updatedAt: new Date() }).where(eq(workforceAssignments.id, assignment.id));
       return { status: "invalid", reason: "Assignment plan/profile/revision is no longer current." };
     }
@@ -824,6 +950,11 @@ export async function claimWorkforceAssignment(params: {
         ? "AUTONOMY_BUDGET_EXHAUSTED"
         : null;
     if (reassignmentReason) {
+      if (assignment.state === "running" && await assignmentHasAmbiguousEffectTx(db, assignment)) {
+        await holdForReconciliationTx(db, assignment);
+        return { status: "reconciliation_required", reason: "Reconcile the previous action before dispatching another worker." };
+      }
+      await releaseAssignmentStepTx(db, assignment);
       await db.update(workforceAssignments).set({
         state: "reassigned",
         completedAt: new Date(),
@@ -834,6 +965,15 @@ export async function claimWorkforceAssignment(params: {
         updatedAt: new Date(),
       }).where(and(eq(workforceAssignments.id, assignment.id), inArray(workforceAssignments.state, [...ACTIVE_ASSIGNMENT_STATES])));
       return { status: "reassigned", reason: `Assignment relinquished at claim: ${reassignmentReason}.` };
+    }
+    if (assignment.state === "running") {
+      if (scope.stepClaimOwner !== owner || !scope.stepClaimUntil || scope.stepClaimUntil <= new Date()
+          || !assignment.leaseUntil || assignment.leaseUntil <= new Date()) {
+        return { status: "invalid", reason: "The running worker no longer owns both leases." };
+      }
+      // Duplicate deliveries do not renew either lease. Only the heartbeat
+      // may move the physical and logical deadlines together.
+      if (scope.stepExecutionState === "running") return { status: "claimed", assignment, leaseOwner: owner };
     }
     if (assignment.state === "queued") {
       const [physical] = await db.select({ count: sql<number>`count(*)::int` }).from(workforceAssignments).where(and(
@@ -859,7 +999,7 @@ export async function claimWorkforceAssignment(params: {
     const [claimedStep] = await db.update(workObjectiveSteps).set({
       executionState: "running",
       claimOwner: owner,
-      claimUntil: leaseUntil,
+      claimUntil: assignment.leaseUntil,
       claimedAt: sql`coalesce(${workObjectiveSteps.claimedAt}, now())`,
     }).where(and(
       eq(workObjectiveSteps.tenantId, params.tenantId),
@@ -878,18 +1018,34 @@ export async function claimWorkforceAssignment(params: {
 }
 
 export async function renewWorkforceAssignmentLease(tenantId: string, assignmentId: string, leaseOwner: string): Promise<boolean> {
-  return withTenant(tenantId, async (db) => {
-    const leaseUntil = new Date(Date.now() + WORKFORCE_LEASE_MS);
-    const [assignment] = await db.update(workforceAssignments).set({ leaseUntil, updatedAt: new Date() }).where(and(
-      eq(workforceAssignments.tenantId, tenantId), eq(workforceAssignments.id, assignmentId), eq(workforceAssignments.leaseOwner, leaseOwner),
-      inArray(workforceAssignments.state, ["claimed", "running"]), sql`${workforceAssignments.leaseUntil} > now()`,
-    )).returning({ id: workforceAssignments.id, objectiveStepId: workforceAssignments.objectiveStepId });
-    if (!assignment?.objectiveStepId) return false;
-    const steps = await db.update(workObjectiveSteps).set({ claimUntil: leaseUntil }).where(and(
-      eq(workObjectiveSteps.tenantId, tenantId), eq(workObjectiveSteps.id, assignment.objectiveStepId),
-      eq(workObjectiveSteps.claimOwner, leaseOwner), eq(workObjectiveSteps.executionState, "running"), sql`${workObjectiveSteps.claimUntil} > now()`,
-    )).returning({ id: workObjectiveSteps.id });
-    return steps.length === 1;
+  return withTenant(tenantId, async db => {
+    // Lock the logical step before the physical assignment, as in claim.
+    // Evaluate expiry after waiting on both locks. A failed heartbeat must
+    // never extend just the physical lease and delay the next attempt.
+    const result = await transactionClient(db).query(`
+      WITH step AS MATERIALIZED (
+        SELECT s.id, s.claim_until
+        FROM finnor_os.work_objective_steps s
+        JOIN finnor_os.workforce_assignments a ON a.tenant_id=s.tenant_id AND a.objective_step_id=s.id
+        WHERE s.tenant_id=$1 AND a.id=$2 AND s.claim_owner=$3
+          AND s.execution_state='running' AND s.completed_at IS NULL
+        FOR UPDATE OF s
+      ), locked AS MATERIALIZED (
+        SELECT a.id, a.lease_until, step.claim_until
+        FROM step JOIN finnor_os.workforce_assignments a ON a.objective_step_id=step.id
+        WHERE a.tenant_id=$1 AND a.id=$2 AND a.lease_owner=$3 AND a.state IN ('claimed','running')
+        FOR UPDATE OF a
+      ), renewed AS (
+        UPDATE finnor_os.workforce_assignments a
+        SET lease_until=clock_timestamp() + $4::int * interval '1 millisecond', updated_at=clock_timestamp()
+        FROM locked l WHERE a.tenant_id=$1 AND a.id=l.id
+          AND l.lease_until>clock_timestamp() AND l.claim_until>clock_timestamp()
+        RETURNING a.objective_step_id, a.lease_until
+      )
+      UPDATE finnor_os.work_objective_steps s SET claim_until=r.lease_until
+      FROM renewed r WHERE s.tenant_id=$1 AND s.id=r.objective_step_id
+    `, [tenantId, assignmentId, leaseOwner, WORKFORCE_LEASE_MS]);
+    return result.rowCount === 1;
   });
 }
 
@@ -934,14 +1090,21 @@ export async function finalizeWorkforceAssignment(params: {
   thrownFailure?: unknown;
 }): Promise<void> {
   await withTenant(params.tenantId, async (db) => {
-    await db.execute(sql`SELECT id FROM ${workforceAssignments} WHERE ${workforceAssignments.tenantId}=${params.tenantId} AND ${workforceAssignments.id}=${params.assignmentId} FOR UPDATE`);
-    const [assignment] = await db.select().from(workforceAssignments).where(and(eq(workforceAssignments.tenantId, params.tenantId), eq(workforceAssignments.id, params.assignmentId))).limit(1);
-    if (!assignment || assignment.state !== "running" || assignment.leaseOwner !== params.leaseOwner) return;
-    const [step] = assignment.objectiveStepId ? await db.select().from(workObjectiveSteps).where(and(eq(workObjectiveSteps.tenantId, params.tenantId), eq(workObjectiveSteps.id, assignment.objectiveStepId))).limit(1) : [];
+    const step = await lockAssignmentStepTx(db, params.tenantId, params.assignmentId, params.leaseOwner);
+    const [assignment] = await db.select().from(workforceAssignments).where(and(
+      eq(workforceAssignments.tenantId, params.tenantId), eq(workforceAssignments.id, params.assignmentId),
+      eq(workforceAssignments.state, "running"), eq(workforceAssignments.leaseOwner, params.leaseOwner),
+    )).limit(1).for("update");
+    if (!assignment) return;
+    if (step && !step.completedAt && (!step.claimOwner || step.claimOwner === params.leaseOwner)
+        && await assignmentHasAmbiguousEffectTx(db, assignment)) {
+      await holdForReconciliationTx(db, assignment);
+      return;
+    }
     if (params.thrownFailure) {
       const error = params.thrownFailure instanceof Error ? { name: params.thrownFailure.name, message: params.thrownFailure.message } : { message: String(params.thrownFailure) };
       await db.update(workforceAssignments).set({ state: "failed", completedAt: new Date(), leaseOwner: null, leaseUntil: null, failure: { code: "WORKER_EXECUTION_FAILED", ...error }, updatedAt: new Date() }).where(eq(workforceAssignments.id, assignment.id));
-      if (step) {
+      if (step && (!step.claimOwner || step.claimOwner === params.leaseOwner)) {
         const exactAttempt = assignment.objectiveRevision !== null && assignment.nodeAttempt !== null && step.executionRole === "node";
         await db.update(workObjectiveSteps).set(exactAttempt ? {
           phase: "finished",
@@ -964,10 +1127,10 @@ export async function finalizeWorkforceAssignment(params: {
       return;
     }
     if (!step?.completedAt) {
-      // A true process crash never reaches this branch. A controlled early return
-      // relinquishes only the assignment lease; exact ObjectiveStep identity remains.
+      // Relinquish both claims on a controlled early return. Keep the exact
+      // attempt and never clear a later owner's claim or a reconciliation hold.
+      if (step?.claimOwner === params.leaseOwner) await releaseAssignmentStepTx(db, assignment);
       // Running cannot jump directly to queued under the canonical lifecycle.
-      // Relinquish into waiting, then make the same unfinished attempt runnable.
       await db.update(workforceAssignments).set({ state: "waiting", leaseOwner: null, leaseUntil: null, updatedAt: new Date() }).where(and(eq(workforceAssignments.id, assignment.id), eq(workforceAssignments.state, "running")));
       await db.update(workforceAssignments).set({ state: "queued", updatedAt: new Date() }).where(and(eq(workforceAssignments.id, assignment.id), eq(workforceAssignments.state, "waiting")));
       return;

@@ -4,7 +4,6 @@ import type {
   LearningObservation,
   LearningOutcomeClass,
   LearningProposedChange,
-  WorkforceCapabilityKind,
 } from "./contracts";
 import { MIN_ROUTING_SAMPLE_SIZE } from "./eligibility";
 
@@ -47,7 +46,12 @@ function percentile(sorted: number[], percentileValue: number): number | null {
   return sorted[Math.min(sorted.length - 1, Math.floor(percentileValue * sorted.length))] ?? null;
 }
 
-function metricKey(observation: LearningObservation): string {
+type MetricObservation = Pick<LearningObservation,
+  "agentProfileId" | "agentRevisionId" | "capability" | "nodeKind" | "contextClass" |
+  "verified" | "sourceRefs" | "outcomeClass" | "measuredMetrics"
+>;
+
+function metricKey(observation: MetricObservation): string {
   return [observation.agentProfileId, observation.agentRevisionId, observation.capability, observation.nodeKind, observation.contextClass].join("\u001f");
 }
 
@@ -58,47 +62,68 @@ const QUALITY_EXCLUDED = new Set<LearningOutcomeClass>([
   "provider_outage", "external_failure", "authority_denial", "human_rejection", "human_correction", "stale_world_replan", "user_cancellation", "recovery",
 ]);
 
-export function computeLearningMetrics(observations: LearningObservation[]): LearningMetricSlice[] {
-  const groups = new Map<string, LearningObservation[]>();
+export function computeLearningMetrics(observations: readonly MetricObservation[]): LearningMetricSlice[] {
+  const groups = new Map<string, MetricObservation[]>();
   for (const observation of observations) {
     if (!observation.verified || observation.sourceRefs.length === 0) continue;
     const key = metricKey(observation);
-    groups.set(key, [...(groups.get(key) ?? []), observation]);
+    const group = groups.get(key);
+    if (group) group.push(observation);
+    else groups.set(key, [observation]);
   }
-  return [...groups.values()].map((rows) => {
+  const metrics = [...groups.values()].map((rows): LearningMetricSlice => {
     const first = rows[0]!;
-    const completions = rows.filter((row) => row.outcomeClass === "verified_completion").length;
-    const qualityRows = rows.filter((row) => row.outcomeClass === "verified_completion" || QUALITY_FAILURES.has(row.outcomeClass));
-    const qualityFailures = qualityRows.filter((row) => QUALITY_FAILURES.has(row.outcomeClass)).length;
-    const latencies = rows.map((row) => row.measuredMetrics.latencyMs).filter((value): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0).sort((a, b) => a - b);
-    const costs = rows.map((row) => row.measuredMetrics.knownCostUsd).filter((value): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0);
-    const humanRejections = rows.filter((row) => row.outcomeClass === "human_rejection").length;
-    const sampleState = qualityRows.length >= MIN_ROUTING_SAMPLE_SIZE ? "KNOWN" as const : "UNKNOWN" as const;
+    let completions = 0, qualityFailures = 0, humanRejections = 0, humanCorrections = 0;
+    let providerOutages = 0, externalFailures = 0, replans = 0, recoveries = 0;
+    let knownCostUsd: number | null = null;
+    const latencies: number[] = [];
+    for (const { outcomeClass, measuredMetrics } of rows) {
+      if (outcomeClass === "verified_completion") completions++;
+      else if (QUALITY_FAILURES.has(outcomeClass)) qualityFailures++;
+      else if (outcomeClass === "human_rejection") humanRejections++;
+      else if (outcomeClass === "human_correction") humanCorrections++;
+      else if (outcomeClass === "provider_outage") providerOutages++;
+      else if (outcomeClass === "external_failure") externalFailures++;
+      else if (outcomeClass === "stale_world_replan") replans++;
+      else if (outcomeClass === "recovery") recoveries++;
+      replans += measuredMetrics.replans ?? 0;
+      recoveries += measuredMetrics.recoveries ?? 0;
+      const { latencyMs, knownCostUsd: cost } = measuredMetrics;
+      if (typeof latencyMs === "number" && Number.isFinite(latencyMs) && latencyMs >= 0) latencies.push(latencyMs);
+      if (typeof cost === "number" && Number.isFinite(cost) && cost >= 0) knownCostUsd = (knownCostUsd ?? 0) + cost;
+    }
+    latencies.sort((a, b) => a - b);
+    const qualityAttempts = completions + qualityFailures;
+    const sampleState = qualityAttempts >= MIN_ROUTING_SAMPLE_SIZE ? "KNOWN" : "UNKNOWN";
     return {
       agentProfileId: first.agentProfileId,
       agentRevisionId: first.agentRevisionId,
       capability: first.capability,
-      nodeKind: first.nodeKind as WorkforceCapabilityKind,
+      nodeKind: first.nodeKind,
       contextClass: first.contextClass,
       attemptCount: rows.length,
       verifiedCompletionCount: completions,
-      qualityAttemptCount: qualityRows.length,
+      qualityAttemptCount: qualityAttempts,
       qualityFailureCount: qualityFailures,
       humanRejectionCount: humanRejections,
-      humanCorrectionCount: rows.filter((row) => row.outcomeClass === "human_correction").length,
-      providerOutageCount: rows.filter((row) => row.outcomeClass === "provider_outage").length,
-      externalFailureCount: rows.filter((row) => row.outcomeClass === "external_failure").length,
-      replanCount: rows.filter((row) => row.outcomeClass === "stale_world_replan").length + rows.reduce((sum, row) => sum + (row.measuredMetrics.replans ?? 0), 0),
-      recoveryCount: rows.filter((row) => row.outcomeClass === "recovery").length + rows.reduce((sum, row) => sum + (row.measuredMetrics.recoveries ?? 0), 0),
+      humanCorrectionCount: humanCorrections,
+      providerOutageCount: providerOutages,
+      externalFailureCount: externalFailures,
+      replanCount: replans,
+      recoveryCount: recoveries,
       medianLatencyMs: percentile(latencies, 0.5),
       p95LatencyMs: percentile(latencies, 0.95),
-      knownCostUsd: costs.length > 0 ? costs.reduce((sum, cost) => sum + cost, 0) : null,
+      knownCostUsd,
       sampleState,
-      verifiedCompletionRate: sampleState === "KNOWN" ? completions / qualityRows.length : null,
-      qualityFailureRate: sampleState === "KNOWN" ? qualityFailures / qualityRows.length : null,
+      verifiedCompletionRate: sampleState === "KNOWN" ? completions / qualityAttempts : null,
+      qualityFailureRate: sampleState === "KNOWN" ? qualityFailures / qualityAttempts : null,
       humanRejectionRate: rows.length >= MIN_ROUTING_SAMPLE_SIZE ? humanRejections / rows.length : null,
     };
-  }).sort((left, right) => [left.agentRevisionId, left.capability, left.nodeKind, left.contextClass].join(":").localeCompare([right.agentRevisionId, right.capability, right.nodeKind, right.contextClass].join(":")));
+  });
+  // Compute each sort key once rather than rebuilding it for every comparison.
+  return metrics.map(metric => ({
+    metric, key: [metric.agentRevisionId, metric.capability, metric.nodeKind, metric.contextClass].join(":"),
+  })).sort((a, b) => a.key.localeCompare(b.key)).map(item => item.metric);
 }
 
 const FORBIDDEN_GUIDANCE_KEYS = /(?:authority|policy|human.?only|vote|attest|approve|schema|compiler|evidence|business.?effect|recovery.?guarantee|source.?truth|code|prompt|database)/i;

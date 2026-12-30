@@ -224,6 +224,59 @@ describe("Scope 1 deterministic ready frontier and recovery protocol", () => {
     expect(result).toMatchObject({ state: "waiting", waiting: [{ nodeId: "claimed" }] });
   });
 
+  it("reconciles a released worker's unresolved effect before retry, cancellation or deadline handling", () => {
+    const node = actionNode("unresolved");
+    const held: PlanProgressStep = {
+      ...completedQuery(node.id), queryExecutionId: null, verificationResult: null,
+      completedAt: null, executionState: "reconciliation_required", claimOwner: null, claimUntil: null,
+    };
+    const other = queryNode("a", [], "retry");
+    const failed = { ...completedQuery(other.id), iterationOutcome: "failed", verificationResult: null };
+    const plan = graph([other, node]);
+    for (const options of [limits(), limits({ cancelled: true, workExecutable: false }),
+      limits({ now: "2026-09-19T00:00:00.000Z" })]) {
+      const result = resolvePlanFrontier(plan, [failed, held], inspection(), options);
+      expect(result).toMatchObject({ state: "recovery", nodeId: node.id, ready: [], recovery: "reconcile" });
+      expect(result.observations[1]).toMatchObject({ state: "unknown", cause: "unknown_outcome", stepId: held.id });
+    }
+  });
+
+  it("indexes source rows once, retaining the first observation and newest logical attempt without mutating history", () => {
+    const nodes = Array.from({ length: 100 }, (_, index) => actionNode("send-" + index));
+    const steps = nodes.flatMap(node => {
+      const done = { ...completedQuery(node.id, 2), domainActionId: node.id, queryExecutionId: null, verificationResult: null };
+      return [done, { ...done, id: "older-" + node.id, stepNumber: 3, attemptNumber: 1, completedAt: null }];
+    });
+    const original = [...steps];
+    let reads = 0;
+    const actions = nodes.map(node => ({ get id() { reads++; return node.id; }, status: "completed" }));
+    const result = resolvePlanFrontier(graph(nodes), steps, inspection({
+      actions: [null, ...actions, { id: nodes[0]!.id, status: "failed" }],
+      businessEffects: [{ domainActionId: nodes[0]!.id, status: "unverified" },
+        ...nodes.map(node => ({ domainActionId: node.id, status: "verified" }))],
+    }), limits());
+    expect(result.state).toBe("waiting");
+    expect(result.observations[0]).toMatchObject({ state: "waiting", attemptNumber: 2 });
+    expect(result.observations.slice(1).every(item => item.state === "satisfied")).toBe(true);
+    expect(steps).toEqual(original);
+    expect(reads).toBe(nodes.length);
+  });
+
+  it("matches integration events by both action and event type, including a later match", () => {
+    const node = { ...actionNode("event"), observation: {
+      version: 1 as const, source: "integration_event" as const, assertion: { eventType: "received" }, freshness: "event_bound" as const,
+    } };
+    const step = { ...completedQuery(node.id), domainActionId: "ours", queryExecutionId: null, verificationResult: null };
+    const data = inspection({
+      actions: [{ id: "ours", status: "completed" }],
+      integrationEvents: [{ domainActionId: "ours", eventType: "sent" }, { domainActionId: "other", eventType: "received" }],
+    });
+    const read = () => resolvePlanFrontier(graph([node]), [step], data, limits()).observations[0];
+    expect(read()).toMatchObject({ state: "failed" });
+    data.integrationEvents.push({ domainActionId: "ours", eventType: "received" });
+    expect(read()).toMatchObject({ state: "satisfied" });
+  });
+
   it("does not collapse provider acknowledgement into verified external reality", () => {
     const node = actionNode("provider-effect");
     const step: PlanProgressStep = {
