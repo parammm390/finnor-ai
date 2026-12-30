@@ -489,6 +489,17 @@ describe.skipIf(!databaseAvailable)("Private Equity Phase 3 truth and cognition"
     expect(later.rows.map(row => row.id)).toEqual([acknowledgedRequestId]);
     expect(later.page.hasMore).toBe(false);
     expect(overdue.rows.map((row) => row.id)).toEqual([openRequestId]);
+    const lenderOnly = await executeTenantOperationalQuery(tenantA, {
+      intent: "open_requests", dealId, workstreamId: financingWorkstreamId, dueState: "not_overdue",
+      requestedFrom: { partyType: "external_organization", partyId: targetA },
+    }, { now: AS_OF });
+    expect(lenderOnly.rows).toEqual([requests.rows[1]]);
+    const noParty = await executeTenantOperationalQuery(tenantA, {
+      intent: "open_requests", dealId, requestedFrom: { partyType: "external_organization", partyId: targetB },
+    }, { now: AS_OF });
+    expect(noParty.rows).toEqual([]);
+    await expect(executeTenantOperationalQuery(tenantB, { intent: "open_requests", dealId }, { now: AS_OF }))
+      .rejects.toMatchObject({ code: "PE_DEAL_NOT_FOUND" });
     expect(findings.rows).toEqual([
       expect.objectContaining({ id: findingId, state: "open", evidenceRefs: expect.arrayContaining([expect.any(String)]), riskRefs: [riskId] }),
     ]);

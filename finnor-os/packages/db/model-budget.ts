@@ -29,21 +29,23 @@ const lock = (c: PoolClient, tenant: string) => c.query(
 export async function modelBudgetEnvelopeTx(c: PoolClient, tenantId: string) {
   const { rows: [row] } = await c.query<{
     cap: number | null; used: string; held: string; unknown: string; now_ms: string;
-  }>(`WITH cut AS (SELECT statement_timestamp() AS at),
-    relevant AS (
-      SELECT input_tokens,output_tokens,status,detail,
-        (detail->>'spendState'='HELD') IS TRUE AS pending
-      FROM finnor_os.llm_calls, cut
-      WHERE tenant_id=$1 AND (
-        detail->>'spendState'='HELD' OR
-        (created_at >= (date_trunc('day',cut.at AT TIME ZONE 'UTC') AT TIME ZONE 'UTC')
-         AND (status='completed' OR detail->>'spendState'='SETTLED'
-              OR detail->>'incompleteResponse'='true')) OR
-        (status='completed' AND (input_tokens IS NULL OR output_tokens IS NULL))
-      )
+  }>(`WITH ledger AS (
+      -- Disjoint time ranges allow an indexed daily scan and a sparse scan
+      -- of outstanding liabilities. A completed HELD row still counts once.
+      SELECT input_tokens,output_tokens,detail FROM finnor_os.llm_calls
+      WHERE tenant_id=$1 AND created_at >= date_trunc('day',statement_timestamp(),'UTC')
+        AND (status='completed' OR detail->>'spendState' IN ('HELD','SETTLED')
+             OR detail->>'incompleteResponse'='true')
+      UNION ALL
+      SELECT input_tokens,output_tokens,detail FROM finnor_os.llm_calls
+      WHERE tenant_id=$1 AND created_at < date_trunc('day',statement_timestamp(),'UTC')
+        AND (detail->>'spendState'='HELD' OR
+             (status='completed' AND (input_tokens IS NULL OR output_tokens IS NULL)))
+    ), relevant AS (
+      SELECT *, (detail->>'spendState'='HELD') IS TRUE AS pending FROM ledger
     )
     SELECT (SELECT daily_token_budget FROM finnor_os.tenant_llm_budgets WHERE tenant_id=$1) AS cap,
-      (SELECT floor(extract(epoch FROM at)*1000)::bigint FROM cut) AS now_ms,
+      floor(extract(epoch FROM statement_timestamp())*1000)::bigint AS now_ms,
       coalesce(sum(input_tokens::bigint + output_tokens) FILTER
         (WHERE NOT pending AND input_tokens>=0 AND output_tokens>=0),0) AS used,
       coalesce(sum((detail->>'upperTokens')::bigint) FILTER (WHERE pending),0) AS held,

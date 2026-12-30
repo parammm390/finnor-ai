@@ -127,6 +127,33 @@ describe.skipIf(!available)("embedding cache (§5.1)", () => {
     expect(vecs).toHaveLength(2);
   });
 
+  it("embeds each distinct cold input once and restores every position among warm hits", async () => {
+    const embedder = new CountingEmbedder("repeated-inputs");
+    const [warm] = await embedManyCached(SEED_TENANT_ID, ["stored"], embedder);
+    const texts = ["first", "stored", "first", "another", "stored", "another"];
+    const vectors = await embedManyCached(SEED_TENANT_ID, texts, embedder);
+    expect(vectors.map(vector => vector.slice(0, 2))).toEqual([
+      [5, 2], warm!.slice(0, 2), [5, 2], [7, 3], warm!.slice(0, 2), [7, 3],
+    ]);
+    expect(await embedManyCached(SEED_TENANT_ID, texts, embedder)).toEqual(vectors);
+    expect(embedder.calls).toBe(3);
+  });
+
+  it("rejects incomplete provider batches without caching partial results or losing duplicates", async () => {
+    const embedder = new CountingEmbedder("recover-batch");
+    const texts = ["first", "second", "first"];
+    await expect(embedManyCached(SEED_TENANT_ID, texts, {
+      name: embedder.name, embed: text => embedder.embed(text),
+      embedBatch: async () => [await embedder.embed("first")],
+    })).rejects.toThrow("Invalid embedding batch");
+    const vectors = await embedManyCached(SEED_TENANT_ID, texts, {
+      name: embedder.name, embed: text => embedder.embed(text),
+      embedBatch: batch => Promise.all(batch.map(text => embedder.embed(text))),
+    });
+    expect(vectors.map(vector => vector.slice(0, 2))).toEqual([[5, 2], [6, 3], [5, 2]]);
+    expect(embedder.calls).toBe(3);
+  });
+
   it.skipIf(!appRoleAvailable)("uses a transaction-local tenant setting on the restricted app connection", async () => {
     // This is the transaction-pooler regression proof.  The cache lookup bypasses
     // Drizzle to handle both pgvector and jsonb rows, so it must establish the same

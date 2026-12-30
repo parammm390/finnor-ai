@@ -26,6 +26,47 @@ function facts(backup = true): MissionFrontier {
 const assess = (f: MissionFrontier) => admitMissionCompute(parent, f, envelope);
 const quote = (f: MissionFrontier) => assess(f).estimates[0]!;
 
+it("keeps a decisive late-listed investigation when earlier observations change no feasible choice", () => {
+  const f = facts(false);
+  // A one-slot choice per independent period has a known optimum. Each of
+  // the 1,024 combinations must remain available to the capacity solver.
+  for (let i = 0; i < 10; i++) {
+    const period = `p${i}`;
+    f.capacity.push({ period, available: 1 });
+    f.opportunities.push({ id: period, choices: [{ id: "only", period, slots: 1, contribution: "1" }] });
+  }
+  const decisive = f.routes[0]!;
+  for (let i = 0; i < 16; i++) {
+    const id = `survey-${i}`;
+    f.routes.unshift({ ...decisive, id, evidenceKey: id, outcomes: Array.from({ length: 16 }, (_, n) => ({
+      id: String(n), probability: "0.0625", facts: [`${id}-noise-${n}`],
+    })) });
+  }
+  const result = assess(f);
+  assert.equal(result.fallback.value.display, "24010");
+  assert.equal(result.selected, "ask");
+  assert.equal(result.estimates.at(-1)!.marginal?.display, "8200");
+  assert.deepEqual(result.estimates.at(-1)!.branches.map(b => b.choice.value.display), ["41010", "24010"]);
+  assert.ok(result.estimates.slice(0, -1).every(e => e.reason === "dominated" && e.branches.length === 16));
+  assert.equal(result.executionAuthorityGranted, false);
+});
+
+it("still rejects a genuinely oversized allocation without using a partial solution", () => {
+  const f = facts(false);
+  f.opportunities = [];
+  for (let i = 0; i < 13; i++) {
+    const period = `p${i}`;
+    f.capacity.push({ period, available: 1 });
+    f.opportunities.push({ id: period, choices: [
+      { id: "only", period, slots: 1, contribution: "1000", requires: ["moves"] },
+    ] });
+  }
+  const result = assess(f);
+  assert.equal(result.selected, null);
+  assert.equal(result.estimates[0]!.reason, "search_exhausted");
+  assert.equal(result.estimates[0]!.marginal, null);
+});
+
 it("re-optimizes each branch and reverses on the lost outside option alone", () => {
   const f = facts(), before = assess(f);
   assert.equal(before.fallback.value.display, "38000");

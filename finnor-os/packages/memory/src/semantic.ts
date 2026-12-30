@@ -2,7 +2,7 @@
 // that namespace (§10). Tenant isolation is enforced by RLS AND the explicit predicate.
 
 import { createHash } from "node:crypto";
-import { withTenant, getPool, embeddingCache } from "@finnor/db";
+import { withTenant, withTenantClientTransaction, embeddingCache } from "@finnor/db";
 import { embeddings } from "@finnor/db";
 import { PLACEHOLDER_NEEDS_REAL_VALUE } from "@finnor/shared-types";
 import { and, eq, inArray, isNull } from "drizzle-orm";
@@ -261,61 +261,54 @@ export async function embedManyCached(
   embedder: EmbeddingProvider,
 ): Promise<number[][]> {
   if (texts.length === 0) return [];
-  const hashes = texts.map(semanticContentHash);
-  // Raw client, not Drizzle's typed `.select()` — Drizzle's pgvector column mapper
-  // assumes the on-the-wire value is always pgvector's text format, but the dev-machine
-  // jsonb fallback (no pgvector extension, same convention as querySemantic below)
-  // returns an already-parsed JS array from node-postgres, which that mapper chokes on.
-  // A raw query sidesteps the mapper entirely and handles both shapes explicitly, same
-  // pattern querySemantic already uses for its own dual pgvector/jsonb read path.
-  const client = await getPool().connect();
-  let cached: Array<{ content_hash: string; embedding: unknown }>;
-  try {
-    // This raw path deliberately bypasses Drizzle's vector mapper, but it must not
-    // bypass the transaction boundary that makes the tenant GUC safe for a
-    // transaction-mode pooler. `set_config(..., true)` outside BEGIN is scoped only
-    // to that one implicit statement, so the following cache read would otherwise
-    // have no RLS context on a reused PgBouncer backend.
-    await client.query("BEGIN");
-    await client.query("SET LOCAL search_path = finnor_os, public");
-    await client.query("SET LOCAL statement_timeout = 10000");
-    await client.query("SELECT set_config('app.tenant_id', $1, true)", [tenantId]);
-    const { rows } = await client.query(
+  // Group before both the cache lookup and the provider call. Keep every
+  // source position for callers that bind vectors to ordered evidence chunks.
+  const model = embedder.name;
+  const unique = new Map<string, string>();
+  const hashes = texts.map(text => {
+    let hash = unique.get(text);
+    if (!hash) {
+      hash = semanticContentHash(text);
+      unique.set(text, hash);
+    }
+    return hash;
+  });
+  // Use the common transaction-local RLS boundary. Raw reads handle both
+  // pgvector's text representation and the development jsonb array.
+  const { rows } = await withTenantClientTransaction(tenantId, { readOnly: true }, client =>
+    client.query<{ content_hash: string; embedding: unknown }>(
       `SELECT content_hash, embedding FROM embedding_cache
        WHERE tenant_id = $1 AND model = $2 AND content_hash = ANY($3::text[])`,
-      [tenantId, embedder.name, hashes],
-    );
-    cached = rows;
-    await client.query("COMMIT");
-  } catch (err) {
-    await client.query("ROLLBACK").catch(() => undefined);
-    throw err;
-  } finally {
-    client.release();
-  }
-  const byHash = new Map(
-    cached.map((r) => [
-      r.content_hash,
-      (typeof r.embedding === "string" ? JSON.parse(r.embedding) : r.embedding) as number[],
-    ]),
-  );
-  const result: (number[] | null)[] = texts.map((_, i) => byHash.get(hashes[i]!) ?? null);
-  const missIdx = result.reduce<number[]>((acc, v, i) => (v === null ? [...acc, i] : acc), []);
-
-  if (missIdx.length > 0) {
-    const missTexts = missIdx.map((i) => texts[i]!);
-    const fresh = embedder.embedBatch ? await embedder.embedBatch(missTexts) : await Promise.all(missTexts.map((t) => embedder.embed(t)));
-    await withTenant(tenantId, (db) =>
-      db
-        .insert(embeddingCache)
-        .values(missIdx.map((idx, j) => ({ tenantId, contentHash: hashes[idx]!, model: embedder.name, embedding: fresh[j]! })))
+      [tenantId, model, [...unique.values()]],
+    ));
+  const byHash = new Map(rows.map(row => [
+    row.content_hash,
+    (typeof row.embedding === "string" ? JSON.parse(row.embedding) : row.embedding) as number[],
+  ]));
+  const missing = [...unique].filter(([, hash]) => !byHash.has(hash));
+  if (missing.length) {
+    // No connection or source lock is held while waiting for the provider.
+    const inputs = missing.map(([text]) => text);
+    const fresh = embedder.embedBatch
+      ? await embedder.embedBatch(inputs)
+      : await Promise.all(inputs.map(text => embedder.embed(text)));
+    if (fresh.length !== missing.length) throw new Error("Invalid embedding batch size");
+    for (const [i, [, hash]] of missing.entries()) {
+      const vector = fresh[i];
+      if (!Array.isArray(vector) || vector.length !== EMBEDDING_DIMENSIONS)
+        throw new Error("Invalid embedding batch vector");
+      for (const value of vector) {
+        if (!Number.isFinite(value)) throw new Error("Invalid embedding batch vector");
+      }
+      byHash.set(hash, vector);
+    }
+    await withTenant(tenantId, db =>
+      db.insert(embeddingCache)
+        .values(missing.map(([, contentHash], i) => ({ tenantId, contentHash, model, embedding: fresh[i]! })))
         .onConflictDoNothing({ target: [embeddingCache.tenantId, embeddingCache.contentHash, embeddingCache.model] }),
     );
-    missIdx.forEach((idx, j) => {
-      result[idx] = fresh[j]!;
-    });
   }
-  return result as number[][];
+  return hashes.map(hash => byHash.get(hash)!);
 }
 
 export interface WriteSemanticChunk {
@@ -401,16 +394,19 @@ export async function writeSemantic(
         .where(inArray(embeddings.id, obsolete.map((row) => row.id)));
     }
 
-    const stillActiveKeys = new Set(active.filter((row) => !obsolete.some((old) => old.id === row.id)).map((row) => `${row.sourceDocId}:${row.contentHash}:${row.documentVersionId ?? ""}`));
-    const linkedSources = new Set<string>();
+    const obsoleteIds = new Set(obsolete.map(row => row.id));
+    const stillActiveKeys = new Set(active.filter(row => !obsoleteIds.has(row.id))
+      .map(row => `${row.sourceDocId}:${row.contentHash}:${row.documentVersionId ?? ""}`));
+    const firstPrior = new Map<string, string>();
+    for (const row of obsolete) {
+      if (!firstPrior.has(row.sourceDocId)) firstPrior.set(row.sourceDocId, row.id);
+    }
     const values = candidates
       .map((chunk, i) => ({ chunk, vector: vectors[i]! }))
       .filter(({ chunk }) => !stillActiveKeys.has(`${chunk.effectiveSourceDocId}:${chunk.contentHash}:${chunk.documentVersionId ?? ""}`))
       .map(({ chunk, vector }) => {
-        const prior = linkedSources.has(chunk.effectiveSourceDocId)
-          ? undefined
-          : obsolete.find((row) => row.sourceDocId === chunk.effectiveSourceDocId);
-        linkedSources.add(chunk.effectiveSourceDocId);
+        const priorId = firstPrior.get(chunk.effectiveSourceDocId);
+        firstPrior.delete(chunk.effectiveSourceDocId);
         return {
           tenantId,
           sourceDocId: chunk.effectiveSourceDocId,
@@ -426,7 +422,7 @@ export async function writeSemantic(
           // A source revision may replace several old chunks. Link the first new
           // chunk for EACH source to that source's prior row; every old row also
           // retains superseded_at for complete history.
-          supersedesId: prior?.id ?? null,
+          supersedesId: priorId ?? null,
         };
       });
     if (values.length === 0) return 0;
@@ -451,12 +447,7 @@ export async function querySemantic(
   embedder: EmbeddingProvider = defaultEmbedder(),
 ): Promise<SemanticHit[]> {
   const [qvec] = await embedManyCached(tenantId, [query], embedder);
-  const client = await getPool().connect();
-  try {
-    await client.query("BEGIN");
-    await client.query("SET LOCAL search_path = finnor_os, public");
-    await client.query("SET LOCAL statement_timeout = 10000");
-    await client.query("SELECT set_config('app.tenant_id', $1, true)", [tenantId]);
+  const hits = await withTenantClientTransaction(tenantId, { readOnly: true }, async client => {
     const { rows: ext } = await client.query(
       `SELECT 1 FROM pg_extension WHERE extname = 'vector'`,
     );
@@ -524,19 +515,14 @@ export async function querySemantic(
         })
         .sort((a, b) => b.similarity - a.similarity);
     }
-    await client.query("COMMIT");
-    const nowMs = Date.now();
-    return hits
-      .filter((hit) => hit.similarity >= MIN_SEMANTIC_SIMILARITY)
-      .map((hit) => rankSemanticHit(hit, nowMs))
-      .sort((a, b) => (b.relevanceScore ?? b.similarity) - (a.relevanceScore ?? a.similarity))
-      .slice(0, limit);
-  } catch (err) {
-    await client.query("ROLLBACK").catch(() => undefined);
-    throw err;
-  } finally {
-    client.release();
-  }
+    return hits;
+  });
+  const nowMs = Date.now();
+  return hits
+    .filter((hit) => hit.similarity >= MIN_SEMANTIC_SIMILARITY)
+    .map((hit) => rankSemanticHit(hit, nowMs))
+    .sort((a, b) => (b.relevanceScore ?? b.similarity) - (a.relevanceScore ?? a.similarity))
+    .slice(0, limit);
 }
 
 /** Explicit historical artifact retrieval. General current retrieval above only
@@ -550,12 +536,7 @@ export async function querySemanticDocumentVersion(
   embedder: EmbeddingProvider = defaultEmbedder(),
 ): Promise<SemanticHit[]> {
   const [qvec] = await embedManyCached(tenantId, [query], embedder);
-  const client = await getPool().connect();
-  try {
-    await client.query("BEGIN");
-    await client.query("SET LOCAL search_path = finnor_os, public");
-    await client.query("SET LOCAL statement_timeout = 10000");
-    await client.query("SELECT set_config('app.tenant_id', $1, true)", [tenantId]);
+  const { rows, vectorSearch } = await withTenantClientTransaction(tenantId, { readOnly: true }, async client => {
     const { rows: ext } = await client.query(`SELECT 1 FROM pg_extension WHERE extname='vector'`);
     const params = [tenantId, JSON.stringify(qvec), documentId, documentVersionId, Math.max(limit * 3, limit), embeddingSpace(embedder)];
     const { rows } = ext.length > 0
@@ -578,37 +559,30 @@ export async function querySemanticDocumentVersion(
               AND embedding IS NOT NULL`,
           [tenantId, documentId, documentVersionId, embeddingSpace(embedder)],
         );
-    await client.query("COMMIT");
-    const hits = rows.map((row) => {
-      const similarity = ext.length > 0
-        ? Number(row.similarity)
-        : qvec!.reduce((sum, value, index) => {
-            const vector = (typeof row.embedding === "string" ? JSON.parse(row.embedding) : row.embedding) as number[];
-            return sum + value * (vector[index] ?? 0);
-          }, 0);
-      return {
-        id: row.id as string,
-        chunk: row.chunk as string,
-        sourceDocId: (row.source_doc_id as string | null) ?? null,
-        documentId: (row.document_id as string | null) ?? null,
-        documentVersionId: (row.document_version_id as string | null) ?? null,
-        similarity,
-        contentHash: row.content_hash as string,
-        sourceKind: row.source_kind as string,
-        provenance: (row.provenance as Record<string, unknown> | null) ?? {},
-        occurredAt: (row.occurred_at as Date | null)?.toISOString?.(),
-        entityRefs: (row.entity_refs as unknown[] | null) ?? [],
-      } satisfies SemanticHit;
-    });
-    return hits
-      .filter((hit) => hit.similarity >= MIN_SEMANTIC_SIMILARITY)
-      .map((hit) => rankSemanticHit(hit, Date.now()))
-      .sort((left, right) => (right.relevanceScore ?? right.similarity) - (left.relevanceScore ?? left.similarity))
-      .slice(0, limit);
-  } catch (error) {
-    await client.query("ROLLBACK").catch(() => undefined);
-    throw error;
-  } finally {
-    client.release();
-  }
+    return { rows, vectorSearch: ext.length > 0 };
+  });
+  const hits = rows.map((row) => {
+    const vector = vectorSearch ? null
+      : (typeof row.embedding === "string" ? JSON.parse(row.embedding) : row.embedding) as number[];
+    const similarity = vector === null ? Number(row.similarity)
+      : qvec!.reduce((sum, value, index) => sum + value * (vector[index] ?? 0), 0);
+    return {
+      id: row.id as string,
+      chunk: row.chunk as string,
+      sourceDocId: (row.source_doc_id as string | null) ?? null,
+      documentId: (row.document_id as string | null) ?? null,
+      documentVersionId: (row.document_version_id as string | null) ?? null,
+      similarity,
+      contentHash: row.content_hash as string,
+      sourceKind: row.source_kind as string,
+      provenance: (row.provenance as Record<string, unknown> | null) ?? {},
+      occurredAt: (row.occurred_at as Date | null)?.toISOString?.(),
+      entityRefs: (row.entity_refs as unknown[] | null) ?? [],
+    } satisfies SemanticHit;
+  });
+  return hits
+    .filter((hit) => hit.similarity >= MIN_SEMANTIC_SIMILARITY)
+    .map((hit) => rankSemanticHit(hit, Date.now()))
+    .sort((left, right) => (right.relevanceScore ?? right.similarity) - (left.relevanceScore ?? left.similarity))
+    .slice(0, limit);
 }

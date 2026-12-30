@@ -29,11 +29,11 @@ import {
   type PartyRef,
 } from "@finnor/shared-types";
 import { buildPrivateEquityEpistemicSnapshot } from "./epistemic";
-import { loadDealOperationalSnapshot } from "./repository";
+import { loadDealOperationalSnapshot, peClientTransaction, shapePeRow } from "./repository";
 import { loadPrivateEquityWorldState } from "./world-state";
 import { loadSemanticActivity } from "./semantic-activity";
 import { loadTemporalBasisComparison } from "./temporal-basis";
-import { isPositiveDependencyResolution } from "./state-machines";
+import { isPositiveDependencyResolution, isRequestOverdue } from "./state-machines";
 import { loadPrivateEquityAssertions } from "./source-mapping";
 import { PeDomainError, type DealOperationalGraph, type PeMutationContext } from "./types";
 import { readVerifiedClosing } from "./closing/store";
@@ -351,13 +351,6 @@ function filterRequest(request: PrivateEquityOperationalQueryRequest, graph: Dea
     return graph.workstreams.filter((row) => (!request.states?.length || request.states.includes(String(row.state)))
       && (!request.owner || (row.ownerPartyType === request.owner.partyType && row.ownerPartyId === request.owner.partyId)));
   }
-  if (request.intent === "open_requests") {
-    return graph.requests.filter((row) => ["open", "acknowledged"].includes(String(row.state))
-      && (!request.workstreamId || row.workstreamId === request.workstreamId)
-      && (request.dueState === undefined || request.dueState === "any" || (request.dueState === "overdue") === Boolean(row.overdue))
-      && (!request.requestedFrom || graph.dealParties.some((party) => party.id === row.requestedFromDealPartyId
-        && party.partyType === request.requestedFrom!.partyType && party.partyId === request.requestedFrom!.partyId)));
-  }
   if (request.intent === "open_findings") {
     return linkedRows(graph, warnings).findings().filter((row) => (!request.workstreamId || row.workstreamId === request.workstreamId)
       && (!request.severities?.length || request.severities.includes(row.severity as never)));
@@ -453,6 +446,35 @@ async function runQuery(
         : {}),
     };
   }
+  if (request.intent === "open_requests") {
+    // Keep the graph revision even for an empty result. This query needs no
+    // work links, dependency traversal or other deal collections.
+    const { rows } = await peClientTransaction(ctx, client => client.query(
+      `SELECT d.graph_version, r.id, r.deal_id, r.workstream_id, r.request_text,
+              r.requested_from_deal_party_id, r.owner_party_type, r.owner_party_id,
+              r.due_at, r.state, r.requires_accepted_deliverable, r.created_at, r.updated_at,
+              p.party_type, p.party_id
+       FROM finnor_os.pe_deals d
+       LEFT JOIN finnor_os.pe_requests r ON r.tenant_id=d.tenant_id AND r.deal_id=d.id
+         AND r.state IN ('open','acknowledged')
+       LEFT JOIN finnor_os.pe_deal_parties p ON p.tenant_id=r.tenant_id AND p.deal_id=r.deal_id
+         AND p.id=r.requested_from_deal_party_id
+       WHERE d.tenant_id=$1 AND d.id=$2 ORDER BY r.created_at,r.id`,
+      [tenantId, request.dealId],
+    ), { readOnly: true, isolation: "repeatable read" });
+    if (!rows.length) throw new PeDomainError("PE_DEAL_NOT_FOUND", "Deal was not found in the authenticated tenant");
+    const all = rows.flatMap(row => {
+      if (!row.id || request.workstreamId && row.workstream_id !== request.workstreamId
+        || request.requestedFrom && (row.party_type !== request.requestedFrom.partyType || row.party_id !== request.requestedFrom.partyId)) return [];
+      const overdue = isRequestOverdue({ state: row.state, dueAt: row.due_at }, now);
+      if (request.dueState !== undefined && request.dueState !== "any" && (request.dueState === "overdue") !== overdue) return [];
+      return [{ ...pick(shapePeRow(row), REQUEST_FIELDS), id: String(row.id), state: String(row.state), dueAt: isoOrNull(row.due_at), overdue }];
+    });
+    const ordered = all.sort((a, b) => Number(b.overdue) - Number(a.overdue) ||
+      (a.dueAt && b.dueAt ? a.dueAt.localeCompare(b.dueAt) : Number(!!b.dueAt) - Number(!!a.dueAt)));
+    const selected = pageRows(ordered, request, Number(rows[0].graph_version), options);
+    return { ...base("open_requests", ["pe_requests", "pe_deal_parties"], now.toISOString(), selected.page), rows: selected.rows };
+  }
   const needsEpistemic = request.intent === "deal_context"
     || request.intent === "open_findings"
     || request.intent === "open_deal_risks"
@@ -480,13 +502,6 @@ async function runQuery(
     const all = filterRequest(request, graph).map((row) => ({ ...pick(row, WORKSTREAM_FIELDS), id: String(row.id), state: String(row.state), blocking: unresolved.has(`pe_workstream:${String(row.id)}`) }));
     const selected = pageRows(all, request, graphVersion, options);
     return { ...base("deal_workstreams", ["pe_workstreams", "pe_dependencies"], asOf, selected.page), rows: selected.rows };
-  }
-  if (request.intent === "open_requests") {
-    const all = filterRequest(request, graph).map((row) => ({ ...pick(row, REQUEST_FIELDS), id: String(row.id), state: String(row.state), dueAt: isoOrNull(row.dueAt), overdue: Boolean(row.overdue) }));
-    const ordered = all.sort((a, b) => Number(b.overdue) - Number(a.overdue) ||
-      (a.dueAt && b.dueAt ? a.dueAt.localeCompare(b.dueAt) : Number(!!b.dueAt) - Number(!!a.dueAt)));
-    const selected = pageRows(ordered, request, graphVersion, options);
-    return { ...base("open_requests", ["pe_requests", "pe_deal_parties"], asOf, selected.page), rows: selected.rows };
   }
   if (request.intent === "open_findings") {
     const all = filterRequest(request, graph, epistemic?.warnings ?? []) as OpenFindingsResult["rows"];

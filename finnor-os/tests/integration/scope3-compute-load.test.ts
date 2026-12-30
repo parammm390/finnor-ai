@@ -45,6 +45,8 @@ async function dbUp(): Promise<boolean> {
 const available = await dbUp();
 
 describe.skipIf(!available || process.env.FINNOR_SCOPE3_CERTIFICATION !== "1")("Scope-3 disposable large-backlog load", () => {
+  // Allow the same fresh-database setup time as scope3-compute-plane. The
+  // measured workload, job deadlines and SSE health threshold start below.
   beforeAll(async () => {
     process.env.DATABASE_URL = DB_URL;
     await migrate(DB_URL);
@@ -60,7 +62,7 @@ describe.skipIf(!available || process.env.FINNOR_SCOPE3_CERTIFICATION !== "1")("
        WHERE singleton=true`,
       [COMPUTE_CUTOVER_EPOCH, "b".repeat(40)],
     );
-  });
+  }, 60_000);
 
   afterAll(async () => { await closePool(); });
 

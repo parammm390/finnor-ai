@@ -88,7 +88,8 @@ export async function readComputePressureSignals(
         SELECT type,"protocolVersion" AS protocol_version
           FROM jsonb_to_recordset($3::jsonb) AS row(type text,"protocolVersion" integer)
       ), eligible AS (
-        SELECT j.run_at,j.tenant_id
+        SELECT count(*) AS queued, count(*) FILTER (WHERE j.tenant_id=$1::uuid) AS tenant_queued,
+               min(j.run_at) AS oldest
           FROM jobs j JOIN supported s
             ON s.type=j.type AND s.protocol_version=j.protocol_version
          WHERE j.workload_class=$2 AND j.status='queued' AND j.run_at<=now()
@@ -105,12 +106,13 @@ export async function readComputePressureSignals(
            AND w.meta->>'serviceClass'=$2 AND w.meta->>'draining'='false'
            AND w.meta->>'taskArn' IS NOT NULL
       ), governor AS (
-        SELECT p.capacity,p.per_tenant_capacity,
-               count(l.id) FILTER (WHERE l.released_at IS NULL AND l.expires_at>clock_timestamp()) AS active_total,
-               count(l.id) FILTER (WHERE l.released_at IS NULL AND l.expires_at>clock_timestamp()
-                 AND l.tenant_key=$1) AS active_tenant
+        -- Match the permit owner's unit accounting and time boundary. Put
+        -- both predicates on the join to use the active lease partial index.
+        SELECT p.capacity,p.per_tenant_capacity,coalesce(sum(l.units),0) AS active_total,
+               coalesce(sum(l.units) FILTER (WHERE l.tenant_key=$1::text),0) AS active_tenant
           FROM compute_resource_policies p
           LEFT JOIN compute_resource_leases l ON l.resource_key=p.resource_key
+           AND l.released_at IS NULL AND l.expires_at>statement_timestamp()
          WHERE p.resource_key='model:global' AND p.enabled
          GROUP BY p.capacity,p.per_tenant_capacity
       ), publication AS (
@@ -119,9 +121,8 @@ export async function readComputePressureSignals(
          WHERE publisher_id LIKE $2||':%'
          ORDER BY published_at DESC LIMIT 1
       )
-      SELECT (SELECT count(*) FROM eligible)::text AS eligible_queued,
-             (SELECT count(*) FROM eligible WHERE tenant_id=$1::uuid)::text AS tenant_eligible_queued,
-             (SELECT greatest(0,extract(epoch FROM now()-min(run_at))) FROM eligible)::text AS oldest_eligible_age_seconds,
+      SELECT queued::text AS eligible_queued,tenant_queued::text AS tenant_eligible_queued,
+             greatest(0,extract(epoch FROM now()-oldest))::text AS oldest_eligible_age_seconds,
              (SELECT count(*) FROM jobs WHERE workload_class=$2 AND status='running')::text AS running_jobs,
              (SELECT count(*) FROM capacity)::text AS fresh_running_tasks,
              (SELECT coalesce(sum(CASE WHEN (meta->>'processConcurrency')~'^[0-9]+$'
@@ -130,7 +131,8 @@ export async function readComputePressureSignals(
              coalesce((SELECT active_tenant>=per_tenant_capacity FROM governor),false) AS tenant_governor_saturated,
              (SELECT status FROM publication) AS telemetry_status,
              (SELECT greatest(0,extract(epoch FROM now()-published_at)) FROM publication)::text AS telemetry_age_seconds,
-             (SELECT state FROM compute_plane_cutover WHERE singleton=true) AS cutover_state`,
+             (SELECT state FROM compute_plane_cutover WHERE singleton=true) AS cutover_state
+        FROM eligible`,
     [tenantId, workloadClass, compatibilityForClass(workloadClass), CURRENT_MIGRATION_HEAD, expectedReleaseSha, COMPUTE_CUTOVER_EPOCH]);
     const row = result.rows[0];
     if (!row) throw new Error("compute pressure query returned no aggregate");

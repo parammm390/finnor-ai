@@ -53,18 +53,16 @@ type State = { used: number[]; selected: Selection[]; gross: R };
 /** Finite per-period capacity slice. Opportunity owners supply legal choices
  * and residual capacity after protected obligations. No proposed allocation or
  * expected result enters this search. A backup lot is paid once iff needed. */
-function solve(f: MissionFrontier, facts: Set<string>, at: number, budget: { remaining: number }): Alternative {
+function solve(f: MissionFrontier, eligible: number[], budget: { remaining: number }): Alternative {
   const zero = f.capacity.map(() => 0);
   let states = new Map<string, State>([[zero.join(), { used: zero, selected: [], gross: ER_ZERO }]]);
-  for (const opportunity of f.opportunities) {
-    if (opportunity.requiredRight && !f.currentRights.includes(opportunity.requiredRight)) continue;
+  for (const [i, opportunity] of f.opportunities.entries()) {
+    if (!eligible[i]) continue;
     const next = new Map(states); // declining this opportunity is always legal
-    for (const choice of opportunity.choices) {
+    for (const [j, choice] of opportunity.choices.entries()) {
+      if (!(eligible[i]! & (1 << j))) continue;
       const period = f.capacity.findIndex(row => row.period === choice.period);
-      const resource = f.capacity[period];
-      if (!resource || num(choice.slots) === 0) throw Error("UNBOUND_MISSION_CAPACITY");
-      if (choice.validUntil !== undefined && at >= num(choice.validUntil)
-        || choice.requires?.some(key => !facts.has(key)) || choice.excludes?.some(key => facts.has(key))) continue;
+      const resource = f.capacity[period]!;
       const contribution = money(choice.contribution);
       for (const state of states.values()) {
         if (--budget.remaining < 0) throw Error("MISSION_SEARCH_LIMIT");
@@ -105,7 +103,7 @@ type Estimate = {
   breakEven: { observation: string; probability: ExperimentExact } | null;
 };
 const describe = (a: Alternative, unit: string) => ({
-  selected: a.selected, backup: a.backup, value: a.value.exact(unit),
+  selected: a.selected.map(item => ({ ...item })), backup: [...a.backup], value: a.value.exact(unit),
 });
 
 /** Advice only. No authority, reservation, contact, cash posting or model call.
@@ -130,7 +128,33 @@ export function admitMissionCompute(parent: ComputeParent, frontier: MissionFron
   }
   const remainingMs = Math.max(0, num(parent.deadlineAt) - now);
   const budget = { remaining: 250_000 };
-  const fallback = solve(f, new Set(f.knownFacts), now, budget);
+  // Only eligibility varies between solves on this immutable frontier. Recheck
+  // rights, facts and expiry at each arrival. One 16-bit mask per opportunity
+  // uniquely identifies the ordered choices, including mutually exclusive ones.
+  // Never reuse prices, route decisions or an allocation across admissions.
+  const allocations = new Map<string, Alternative>();
+  const periods = new Set(f.capacity.map(row => row.period));
+  function allocate(facts: Set<string>, at: number): Alternative {
+    const eligible = f.opportunities.map(opportunity => {
+      if (opportunity.requiredRight && !f.currentRights.includes(opportunity.requiredRight)) return 0;
+      let mask = 0;
+      for (const [i, choice] of opportunity.choices.entries()) {
+        if (!periods.has(choice.period) || num(choice.slots) === 0)
+          throw Error("UNBOUND_MISSION_CAPACITY");
+        if (choice.validUntil !== undefined && at >= num(choice.validUntil)
+          || choice.requires?.some(key => !facts.has(key)) || choice.excludes?.some(key => facts.has(key))) continue;
+        mask |= 1 << i;
+      }
+      return mask;
+    });
+    const key = eligible.join();
+    const existing = allocations.get(key);
+    if (existing) return existing;
+    const result = solve(f, eligible, budget);
+    allocations.set(key, result);
+    return result;
+  }
+  const fallback = allocate(new Set(f.knownFacts), now);
   const exact = (r: R) => r.exact(unit);
   let best = ER_ZERO, permission = ER_ZERO, winner: Estimate | undefined, gated: Estimate | undefined;
   const estimates = f.routes.map(route => {
@@ -153,7 +177,7 @@ export function admitMissionCompute(parent: ComputeParent, frontier: MissionFron
     out.totalCost = exact(total);
     let choices: Alternative[];
     try {
-      choices = route.outcomes.map(o => solve(f, new Set([...f.knownFacts, ...o.facts]), now + duration, budget));
+      choices = route.outcomes.map(o => allocate(new Set([...f.knownFacts, ...o.facts]), now + duration));
     } catch (error) {
       if (error instanceof Error && error.message === "MISSION_SEARCH_LIMIT") return reject("search_exhausted");
       throw error;

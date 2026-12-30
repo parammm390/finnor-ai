@@ -41,6 +41,31 @@ describe.skipIf(!available)("B5 cost governor", () => {
 
   afterAll(async () => { await closePool(); });
 
+  it("charges overlapping holds once and carries only unresolved exposure across the UTC cut", async () => {
+    const tenant = randomUUID();
+    await withTenantClientTransaction(tenant, {}, async c => {
+      await c.query("SET LOCAL TIME ZONE 'Pacific/Honolulu'");
+      await c.query("INSERT INTO tenants(id,name) VALUES ($1,'Daily budget cut')", [tenant]);
+      await c.query("INSERT INTO tenant_llm_budgets(tenant_id,daily_token_budget) VALUES ($1,200)", [tenant]);
+      await c.query(`INSERT INTO llm_calls(tenant_id,provider,model,purpose,status,input_tokens,output_tokens,detail,created_at)
+        SELECT $1,'test','test','planning',s,i,o,d::jsonb,date_trunc('day',statement_timestamp(),'UTC') + age::interval
+        FROM (VALUES
+          ('completed', 100, 200, '{}', '-1 microsecond'),
+          ('completed', 10, 5, '{"spendState":"SETTLED"}', '0 seconds'),
+          ('failed', 20, 2, '{"spendState":"SETTLED"}', '0 seconds'),
+          ('failed', 5, 1, '{"incompleteResponse":true}', '0 seconds'),
+          ('deferred', NULL, NULL, '{}', '0 seconds'),
+          ('completed', NULL, NULL, '{"spendState":"HELD","upperTokens":17}', '0 seconds'),
+          ('failed', NULL, NULL, '{"spendState":"HELD","upperTokens":30}', '-2 days')
+        ) AS ledger(s,i,o,d,age)`, [tenant]);
+      expect(await modelBudgetEnvelopeTx(c, tenant)).toMatchObject({ used: 43, held: 47, unknown: 0, available: 110 });
+      await c.query(`INSERT INTO llm_calls(tenant_id,provider,model,purpose,status,detail,created_at) VALUES
+        ($1,'test','test','planning','completed','{}',now()-interval '2 days'),
+        ($1,'test','test','planning','failed','{"spendState":"HELD"}',now()-interval '2 days')`, [tenant]);
+      expect(await modelBudgetEnvelopeTx(c, tenant)).toMatchObject({ used: 43, held: 47, unknown: 2, available: null });
+    });
+  });
+
   it("admits a bounded physical request only against committed shared tenant room", async () => {
     const tenant = randomUUID();
     const admin = new pg.Client({ connectionString: DB_URL }); await admin.connect();

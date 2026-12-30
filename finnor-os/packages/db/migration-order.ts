@@ -1,6 +1,8 @@
 /** Exact forward dependencies. Historical SQL bytes and the relative order of
  * unrelated migrations remain unchanged. Used by disk, bundle and discovery. */
 export const migrationDependencies: Readonly<Record<string, readonly string[]>> = {
+  "postz_zzzzzzzzzzzzzzzzzzzzzzz_0238_closing_input_lookup.sql": ["postz_zzzzzzzzzzzzzzzzzzzzzz_0237_model_budget_exposure.sql", "postz_zzzzzz_work_input_order.sql"],
+  "postz_zzzzzzzzzzzzzzzzzzzzzz_0237_model_budget_exposure.sql": ["postz_zzzzzzzzzzzzzzzzzzzzz_0236_mission_evidence.sql"],
   "0234a_reviewed_analysis_query.sql": ["0205_postz_w5_organization_transformation_query_history.sql", "0233_owner_public_browser.sql", "postz_z4_execution_proof.sql"],
   "postz_zzzzzzzzzzzzzzzzzzzzz_0236_mission_evidence.sql": ["postz_zzzzzzzzzzzzzzzzzzzz_0235_mission_policy.sql"],
   "postz_zzzzzzzzzzzzzzzzzzzz_0235_mission_policy.sql": ["postz_zzzzzzzzzzzzzzzzzzz_0234_mandates.sql"],
