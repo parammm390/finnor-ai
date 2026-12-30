@@ -1,0 +1,366 @@
+{
+  "names": [
+    "Disposable verification (microsoft365-sync-replay)",
+    "Disposable verification (outcome-pack-week)",
+    "Disposable verification (p2-postgres-transient)",
+    "Disposable verification (scope3-compute-load)",
+    "Disposable verification (scope3-compute-plane)",
+    "Protected service verification",
+    "Queue ARM / Build and exercise the exact ARM64 runtime",
+    "Queue backend / Backend - Test shard 1 of 3",
+    "Queue backend / Backend - Test shard 2 of 3",
+    "Queue backend / Backend - Test shard 3 of 3",
+    "Queue backend / Build - Application and worker artifacts",
+    "Queue backend / Correctness - Financial and authorization regressions",
+    "Queue backend / Database - Supabase PostgreSQL 17 migration parity",
+    "Queue backend / Operating profit - Calculation and replay",
+    "Queue backend / Worker - Build and smoke-test Docker image",
+    "Queue backend / Workforce learning - End-to-end certification",
+    "Queue backend / Z foundation - API and worker transport",
+    "Queue backend / Z1 - Shared work compiler - public semantics",
+    "Queue backend / Z2 - Coalition incentives - public semantics",
+    "Queue backend / Z3 - Long-term viability - public semantics",
+    "Queue backend / Z4 - Execution proof public semantics",
+    "Queue backend / Z4 setup - Resolve the verified native proof",
+    "Queue frontend / Frontend - Lint, types and browser tests",
+    "Queue owners / NativeControlledDEV, not Phase W release",
+    "Queue owners / Reject damaged verification boundaries",
+    "Queue owners / Reject invalid W2 settlement evidence (after-wrong-amount) / Payment settlement - Verify original comparison",
+    "Queue owners / Reject invalid W2 settlement evidence (after-wrong-payee) / Payment settlement - Verify original comparison",
+    "Queue owners / Reject invalid W2 settlement evidence (after-wrong-receipt) / Payment settlement - Verify original comparison",
+    "Queue owners / Reject invalid W2 settlement evidence (before-exact) / Payment settlement - Verify original comparison",
+    "Queue owners / Require W3 owner and installed browser proofs",
+    "Queue owners / Verify W1 adverse owner controls (abc) / Economic orchestration - Verify original scenario",
+    "Queue owners / Verify W1 adverse owner controls (internal-drift) / Economic orchestration - Verify original scenario",
+    "Queue owners / Verify W1 adverse owner controls (internal-pressure) / Economic orchestration - Verify original scenario",
+    "Queue owners / Verify W1 adverse owner controls (internal-read-standing) / Economic orchestration - Verify original scenario",
+    "Queue owners / Verify W1 adverse owner controls (internal-revocation) / Economic orchestration - Verify original scenario",
+    "Queue owners / Verify W1 adverse owner controls (internal-sequential) / Economic orchestration - Verify original scenario",
+    "Queue owners / Verify W1 native orchestration / Economic orchestration - Verify original scenario",
+    "Queue owners / Verify W3 fast owner journey / Fulfillment - Verify original scenario",
+    "Queue owners / Verify W3 fulfillment and publication (native) / Fulfillment - Verify original scenario",
+    "Queue owners / Verify W3 fulfillment and publication (publication) / Fulfillment - Verify original scenario",
+    "Queue owners / Verify W3 installed browser journey / Verify cold W3 installation and browser",
+    "Queue owners / Verify combined company owner journey / Run shared-company native owners",
+    "Queue owners / Verify exact W2 settlement / Payment settlement - Verify original comparison",
+    "Queue owners / Verify integrated source contracts / CI and release rules - Regression tests",
+    "Queue owners / Verify integrated source contracts / CI definitions - Syntax and required checks",
+    "Queue owners / Verify integrated source contracts / Source consistency - Types and generated inputs",
+    "Queue readiness / Canonical product graph - Validate release",
+    "Queue readiness / Release certification - scope4",
+    "Queue readiness / Release certification - scope5",
+    "Verify staging receipts",
+    "Queue security / Dependencies - Scan known vulnerabilities",
+    "Queue security / Secrets - Scan complete Git history"
+  ],
+  "checks": {
+    "Disposable verification (microsoft365-sync-replay)": [
+      "Require every assertion in its own cluster"
+    ],
+    "Disposable verification (outcome-pack-week)": [
+      "Require every assertion in its own cluster"
+    ],
+    "Disposable verification (p2-postgres-transient)": [
+      "Require every assertion in its own cluster"
+    ],
+    "Disposable verification (scope3-compute-load)": [
+      "Require every assertion in its own cluster"
+    ],
+    "Disposable verification (scope3-compute-plane)": [
+      "Require every assertion in its own cluster"
+    ],
+    "Protected service verification": [
+      "Run all three live suites on the dedicated test tenant"
+    ],
+    "Queue ARM / Build and exercise the exact ARM64 runtime": [
+      "Freeze exact release metadata on a native ARM64 runner",
+      "Build locked ARM64 proof tools alongside disposable database setup",
+      "Verify and install the source-bound ARM64 proof tools",
+      "Check disk headroom for the worker image",
+      "Build the exact ARM64 application and worker image",
+      "Exercise the compiled API and four worker classes"
+    ],
+    "Queue backend / Backend - Test shard 1 of 3": [
+      "Verify ordinary Linux kernel policy against controlled native attacks",
+      "Enable commit timestamps on disposable PostgreSQL",
+      "Run npm run db:migrate",
+      "Run npm run db:seed",
+      "Install disposable legacy fixture seam",
+      "Run npm run setup:langgraph",
+      "Run backend tests and account for each test result"
+    ],
+    "Queue backend / Backend - Test shard 2 of 3": [
+      "Enable commit timestamps on disposable PostgreSQL",
+      "Run npm run db:migrate",
+      "Run npm run db:seed",
+      "Install disposable legacy fixture seam",
+      "Run npm run setup:langgraph",
+      "Run backend tests and account for each test result"
+    ],
+    "Queue backend / Backend - Test shard 3 of 3": [
+      "Enable commit timestamps on disposable PostgreSQL",
+      "Run npm run db:migrate",
+      "Run npm run db:seed",
+      "Install disposable legacy fixture seam",
+      "Run npm run setup:langgraph",
+      "Run backend tests and account for each test result"
+    ],
+    "Queue backend / Build - Application and worker artifacts": [
+      "Verify durable API artifact handoff",
+      "Build every production artifact and exercise the actual compiled API"
+    ],
+    "Queue backend / Correctness - Financial and authorization regressions": [
+      "Run npm run centropy:manifest:check",
+      "Model-check the Work recovery claim against its past races",
+      "Verify atomic principal-scoped memory",
+      "Run npm --prefix finnor-os run verify:job-heartbeats -- --out \"$RUNNER_TEMP/correctness/leases\"",
+      "Verify bounded HEAVY worker and expired lease recovery",
+      "Verify installed bounded HEAVY worker",
+      "Run npm --prefix finnor-os run verify:tenant-probe -- --out \"$RUNNER_TEMP/correctness/tenant\"",
+      "Run npm --prefix finnor-os run verify:planner-eval -- --out \"$RUNNER_TEMP/correctness/planner\"",
+      "Run node scripts/audits/verify-capability-proxy.mjs --out \"$RUNNER_TEMP\"",
+      "Run npx --no-install playwright install --with-deps chromium",
+      "Run npm --prefix finnor-os run verify:oauth-proxy -- --out \"$RUNNER_TEMP/correctness/oauth\"",
+      "Run grafana/setup-k6-action@c47136d33d365efbeb9ae7266908b5dcf98cdece",
+      "Run node scripts/audits/verify-k6-probe.mjs --k6 \"$(command -v k6)\" --out \"$RUNNER_TEMP/correctness/load\""
+    ],
+    "Queue backend / Database - Supabase PostgreSQL 17 migration parity": [
+      "Apply all migrations as the Supabase-shaped owner"
+    ],
+    "Queue backend / Operating profit - Calculation and replay": [
+      "Prepare and verify the pinned S3 and S5 numerical backend",
+      "Exercise full S4 owner, operating-profit and retained-kernel replay paths"
+    ],
+    "Queue backend / Worker - Build and smoke-test Docker image": [
+      "Derive exact worker smoke metadata",
+      "Prepare disposable worker smoke database",
+      "Verify relocated worker source custody",
+      "Retrieve the exact native proof build",
+      "Bind proof binaries to the source before the image build",
+      "Check disk headroom for the worker image",
+      "Set up pinned QEMU for ARM64 image stages",
+      "Set up pinned cached image builder",
+      "Check Docker build definition before compiling",
+      "Build exact application-worker image",
+      "Build and smoke-test exact worker image without production credentials"
+    ],
+    "Queue backend / Workforce learning - End-to-end certification": [
+      "Enable commit tracking before P7 fixture creation",
+      "Prepare the independent P7 database",
+      "Phase 7 governed workforce and learning certification"
+    ],
+    "Queue backend / Z foundation - API and worker transport": [
+      "Install and verify Chromium for the mounted transport test",
+      "Verify exact source, recipe and compiled assets before installation",
+      "Verify private state boundaries",
+      "Fresh real Auth, disposable DB, actual owner and mounted reload"
+    ],
+    "Queue backend / Z1 - Shared work compiler - public semantics": [
+      "Run actual public processes without hosted credentials"
+    ],
+    "Queue backend / Z2 - Coalition incentives - public semantics": [
+      "Run actual public processes without hosted credentials"
+    ],
+    "Queue backend / Z3 - Long-term viability - public semantics": [
+      "Run actual public processes without hosted credentials"
+    ],
+    "Queue backend / Z4 - Execution proof public semantics": [
+      "Reject corrupt and mismatched artifacts without changing installed assets",
+      "Verify exact source, recipe and compiled assets before installation",
+      "Run unchanged original and native-critical rejection processes"
+    ],
+    "Queue backend / Z4 setup - Resolve the verified native proof": [
+      "Prepare existing locked native backend",
+      "Name the successful producer artifact for failed-job reruns"
+    ],
+    "Queue frontend / Frontend - Lint, types and browser tests": [
+      "Run npm run test:unit",
+      "Run node scripts/contrast-audit.mjs",
+      "Build a standalone frontend from the checked-out revision",
+      "Verify route-owned renderer boundaries in compiled chunks",
+      "Run npx playwright install --with-deps chromium",
+      "Start server, wait for it, run Playwright e2e"
+    ],
+    "Queue owners / NativeControlledDEV, not Phase W release": [
+      "Require every registered native owner result"
+    ],
+    "Queue owners / Reject damaged verification boundaries": [
+      "Require actual Phase W boundary controls",
+      "Check exact source preservation after boundary controls"
+    ],
+    "Queue owners / Reject invalid W2 settlement evidence (after-wrong-amount) / Payment settlement - Verify original comparison": [
+      "Verify exact forward and baseline owner source before setup",
+      "Prepare exact locked scientific runtime",
+      "Exercise registered original and repaired receiving-owner joins",
+      "Check exact source restoration"
+    ],
+    "Queue owners / Reject invalid W2 settlement evidence (after-wrong-payee) / Payment settlement - Verify original comparison": [
+      "Verify exact forward and baseline owner source before setup",
+      "Prepare exact locked scientific runtime",
+      "Exercise registered original and repaired receiving-owner joins",
+      "Check exact source restoration"
+    ],
+    "Queue owners / Reject invalid W2 settlement evidence (after-wrong-receipt) / Payment settlement - Verify original comparison": [
+      "Verify exact forward and baseline owner source before setup",
+      "Prepare exact locked scientific runtime",
+      "Exercise registered original and repaired receiving-owner joins",
+      "Check exact source restoration"
+    ],
+    "Queue owners / Reject invalid W2 settlement evidence (before-exact) / Payment settlement - Verify original comparison": [
+      "Verify exact forward and baseline owner source before setup",
+      "Prepare exact locked scientific runtime",
+      "Exercise registered original and repaired receiving-owner joins",
+      "Check exact source restoration"
+    ],
+    "Queue owners / Require W3 owner and installed browser proofs": [
+      "Require all three W3 results"
+    ],
+    "Queue owners / Verify W1 adverse owner controls (abc) / Economic orchestration - Verify original scenario": [
+      "Prepare exact locked scientific runtime",
+      "Prepare the existing fixed-root callee on this disposable runner",
+      "Verify the actual isolation boundary before native owners",
+      "Run original owning driver under its original finite bounds",
+      "Check exact source preservation"
+    ],
+    "Queue owners / Verify W1 adverse owner controls (internal-drift) / Economic orchestration - Verify original scenario": [
+      "Prepare exact locked scientific runtime",
+      "Prepare the existing fixed-root callee on this disposable runner",
+      "Verify the actual isolation boundary before native owners",
+      "Run original owning driver under its original finite bounds",
+      "Check exact source preservation"
+    ],
+    "Queue owners / Verify W1 adverse owner controls (internal-pressure) / Economic orchestration - Verify original scenario": [
+      "Prepare exact locked scientific runtime",
+      "Prepare the existing fixed-root callee on this disposable runner",
+      "Verify the actual isolation boundary before native owners",
+      "Run original owning driver under its original finite bounds",
+      "Check exact source preservation"
+    ],
+    "Queue owners / Verify W1 adverse owner controls (internal-read-standing) / Economic orchestration - Verify original scenario": [
+      "Prepare exact locked scientific runtime",
+      "Prepare the existing fixed-root callee on this disposable runner",
+      "Verify the actual isolation boundary before native owners",
+      "Run original owning driver under its original finite bounds",
+      "Check exact source preservation"
+    ],
+    "Queue owners / Verify W1 adverse owner controls (internal-revocation) / Economic orchestration - Verify original scenario": [
+      "Prepare exact locked scientific runtime",
+      "Prepare the existing fixed-root callee on this disposable runner",
+      "Verify the actual isolation boundary before native owners",
+      "Run original owning driver under its original finite bounds",
+      "Check exact source preservation"
+    ],
+    "Queue owners / Verify W1 adverse owner controls (internal-sequential) / Economic orchestration - Verify original scenario": [
+      "Prepare exact locked scientific runtime",
+      "Prepare the existing fixed-root callee on this disposable runner",
+      "Verify the actual isolation boundary before native owners",
+      "Run original owning driver under its original finite bounds",
+      "Check exact source preservation"
+    ],
+    "Queue owners / Verify W1 native orchestration / Economic orchestration - Verify original scenario": [
+      "Prepare exact locked scientific runtime",
+      "Prepare the existing fixed-root callee on this disposable runner",
+      "Verify the actual isolation boundary before native owners",
+      "Run original owning driver under its original finite bounds",
+      "Check exact source preservation"
+    ],
+    "Queue owners / Verify W3 fast owner journey / Fulfillment - Verify original scenario": [
+      "Prepare both exact scientific populations",
+      "Check the complete W3 owner and driver types",
+      "Exercise the actual original owner journey",
+      "Check exact source preservation"
+    ],
+    "Queue owners / Verify W3 fulfillment and publication (native) / Fulfillment - Verify original scenario": [
+      "Prepare both exact scientific populations",
+      "Exercise the actual original owner journey",
+      "Check exact source preservation"
+    ],
+    "Queue owners / Verify W3 fulfillment and publication (publication) / Fulfillment - Verify original scenario": [
+      "Prepare both exact scientific populations",
+      "Exercise the actual original owner journey",
+      "Check exact source preservation"
+    ],
+    "Queue owners / Verify W3 installed browser journey / Verify cold W3 installation and browser": [
+      "Create private declared asset boundaries",
+      "Acquire both exact scientific populations for offline reconstruction",
+      "Declare existing donor roots without authentication material",
+      "Seal the exact clean committed source and finite builder preimages",
+      "Acquire the locked headed Chromium and verify visible launch",
+      "Reconstruct offline and execute confined installed and headed mounted owners",
+      "Check exact committed source preservation"
+    ],
+    "Queue owners / Verify combined company owner journey / Run shared-company native owners": [
+      "Create private declared preparation assets",
+      "Require the exact caller-selected committed cut",
+      "Prepare both exact existing scientific populations",
+      "Prepare the existing disposable fixed-root S6 callee",
+      "Verify the existing actual S6 isolation boundary",
+      "Check complete owner and combined-driver types under original bounds",
+      "Run the exact combined native interface under its frozen aggregate bound",
+      "Independently require every fixed native output and consumption receipt",
+      "Independently stage only fixed-shape public native and type projections",
+      "Require actual staged native and complete-program type PASS",
+      "Check exact committed source preservation"
+    ],
+    "Queue owners / Verify exact W2 settlement / Payment settlement - Verify original comparison": [
+      "Verify exact forward and baseline owner source before setup",
+      "Prepare exact locked scientific runtime",
+      "Check the complete W2 owner and driver types",
+      "Verify all existing reader plans and confidentiality boundaries",
+      "Verify canonical Work completion preserves later instructions",
+      "Exercise registered original and repaired receiving-owner joins",
+      "Check exact source restoration",
+      "Verify operational heartbeat isolation and all business fences"
+    ],
+    "Queue owners / Verify integrated source contracts / CI and release rules - Regression tests": [
+      "Verify release and Git process contracts in parallel with source checks"
+    ],
+    "Queue owners / Verify integrated source contracts / CI definitions - Syntax and required checks": [
+      "Validate workflows before dependency or image work",
+      "Verify system contract ownership before dependency or image work"
+    ],
+    "Queue owners / Verify integrated source contracts / Source consistency - Types and generated inputs": [
+      "Verify the actual backend inventory is partitioned exactly once",
+      "Check full backend types, constructor and isolated migration rehearsals",
+      "Check all root types against the workspace",
+      "Check every generated contract and the retirement boundary",
+      "Lint root source and scripts",
+      "Reject generated source drift"
+    ],
+    "Queue readiness / Canonical product graph - Validate release": [
+      "Verify migration bundle parity",
+      "Rehearse historical production database upgrade",
+      "Apply schema and checkpointer migrations",
+      "Seed canonical Private Equity fixture",
+      "Verify canonical traversal and tenant isolation"
+    ],
+    "Queue readiness / Release certification - scope4": [
+      "Derive commit-locked release metadata",
+      "Apply migrations from an empty database",
+      "Seed Phase 5 certification fixture",
+      "Install disposable legacy fixture seam",
+      "Phase-4 PE Digital Twin certification"
+    ],
+    "Queue readiness / Release certification - scope5": [
+      "Derive commit-locked release metadata",
+      "Apply migrations from an empty database",
+      "Seed Phase 5 certification fixture",
+      "Install disposable legacy fixture seam",
+      "Scope-5 epistemic impact certification"
+    ],
+    "Verify staging receipts": [
+      "Compare normalized Dealer Zero receipts"
+    ],
+    "Queue security / Dependencies - Scan known vulnerabilities": [
+      "Scan declared dependency locks with OSV 2.3.8",
+      "Enforce dependency findings",
+      "Upload complete findings to Code Scanning"
+    ],
+    "Queue security / Secrets - Scan complete Git history": [
+      "Scan complete base-to-head history",
+      "Verify exact exceptions and adversarial history controls",
+      "Reject recurring mistakes added by this change",
+      "Check historical regression property links"
+    ]
+  }
+}

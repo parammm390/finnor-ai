@@ -384,6 +384,7 @@
         ".github/workflows/marketing-ci.yml",
         ".github/workflows/security.yml",
         ".github/workflows/pr-verdict.yml",
+        ".github/workflows/merge-queue.yml",
         ".github/workflows/source-checks.yml",
         ".github/workflows/release-readiness.yml",
         ".github/workflows/dealer-zero-replay.yml",
