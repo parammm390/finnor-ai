@@ -27,6 +27,7 @@ const supplierExceptions = z.object({
 }).strict()
 const workRecord = z.object({
   supplierExceptions: supplierExceptions.optional(),
+  deadlineAt: z.iso.datetime().optional(), atRisk: z.boolean().optional(),
   id: z.string().uuid(), instruction: z.string(), status: z.string(), updatedAt: z.string().datetime(),
   href: z.string().regex(/^\/centropy\/desk\/work\?workId=[0-9a-f-]{36}$/i),
   investigationId: z.string().uuid().optional(),
@@ -308,7 +309,11 @@ function Exhibit({ work, selection, headingRef }: {
 
 function WorkHeading({ work }: { work: WorkItem }) {
   return <header className="ed-card-head"><div><h2>{work.instruction}</h2></div>
-    <div className="ed-card-meta"><Status status={work.status} /><Updated value={work.updatedAt} /></div>
+    <div className="ed-card-meta">
+      {work.deadlineAt && <time dateTime={work.deadlineAt}>Due {new Date(work.deadlineAt).toLocaleString(undefined,
+        { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" })}</time>}
+      <Status status={work.status} /><Updated value={work.updatedAt} />
+    </div>
   </header>
 }
 
@@ -328,6 +333,19 @@ function SupplierExceptions({ item }: { item: z.infer<typeof supplierExceptions>
   </section>
 }
 
+function DecisionGuidance({ work }: { work: WorkItem }) {
+  const eligible = work.approvals.filter(item => item.actorCanReview)
+  if (!eligible.length) return null
+  const changed = work.evidence.some(item => item.changed)
+  return <div className="ed-muted">
+    <p>{eligible.length === 1 ? "An eligible reviewer must decide before this step can proceed."
+      : `You can review ${eligible.length} steps here. Each requires a separate decision.`}</p>
+    <p>{!work.evidenceComplete ? "Hold the decision until you can verify the missing evidence."
+      : changed ? "Compare the changed source with the cited version before deciding. Request a revision if the terms have changed."
+      : "Check the proposed terms and authority. Approve only if both match the mandate. Declining stops this proposal."}</p>
+  </div>
+}
+
 function WorkCard({ work }: { work: WorkItem }) {
   return <article className="ed-card" aria-label={work.instruction}>
     <WorkHeading work={work} />
@@ -336,6 +354,7 @@ function WorkCard({ work }: { work: WorkItem }) {
       <Change items={work.evidence} complete={work.evidenceComplete} />
       <AffectedReview reviews={work.approvals} />
     </div>
+    <DecisionGuidance work={work} />
     <div className="ed-card-actions"><Link className="ed-primary" href={work.href}>Open decision brief <ArrowRight size={16} aria-hidden="true" /></Link>
       {work.evidence.length > 0 && <Provenance items={work.evidence} />}
     </div>
@@ -409,14 +428,20 @@ function DeskItems({ works }: { works: WorkItem[] }) {
     Number(Boolean(b.supplierExceptions?.disputed)) - Number(Boolean(a.supplierExceptions?.disputed))
     || a.supplierExceptions!.deadline.localeCompare(b.supplierExceptions!.deadline))
   const routine = works.filter(work => !work.supplierExceptions)
+  const withoutReview = routine.filter(work => !work.approvals.length)
+  const needsAttention = (work: WorkItem) => work.atRisk || ["blocked", "failed", "awaiting_approval"].includes(work.status)
   const groups = [
     { title: "Supplier credits needing follow-up", works: exceptions },
     { title: "You can act", works: routine.filter(work => work.approvals.some(review => review.actorCanReview)) },
     { title: "Waiting on someone else", works: routine.filter(work => work.approvals.length > 0 && !work.approvals.some(review => review.actorCanReview)) },
-    { title: "No pending review", works: routine.filter(work => !work.approvals.length) },
+    { title: "Blocked or due within 24 hours", works: withoutReview.filter(needsAttention) },
+    { title: "Changed evidence", works: withoutReview.filter(work => !needsAttention(work) && work.evidence.some(item => item.changed)) },
+    { title: "Completed", works: withoutReview.filter(work => work.status === "completed" && !needsAttention(work) && !work.evidence.some(item => item.changed)) },
+    { title: "No pending review", works: withoutReview.filter(work => work.status !== "completed" && !needsAttention(work) && !work.evidence.some(item => item.changed)) },
   ]
   if (!works.length) return <h2 className="ed-muted">No work assigned</h2>
   return <section className="ed-items" aria-label="Your Work">
+    {works.length === 20 && <p className="ed-muted">Showing the first 20 assigned items, with pending reviews and deadlines first.</p>}
     {groups.filter(group => group.works.length).map(group => <section className="ed-items ed-review-group" aria-label={group.title} key={group.title}>
       <h3>{group.title}</h3>
       {group.works.slice(0, limit).map(work => <WorkCard key={work.id} work={work} />)}

@@ -346,6 +346,31 @@ describe("read-only employee desk pilot", () => {
     expect(work.evidence).toEqual([{ sourceId, cited: version(cited), current: version(amended), changed: true }]);
   });
 
+  it("keeps older decisions and deadlines ahead of recent routine Work, without granting review", async () => {
+    const urgent = randomUUID();
+    await withTenant(tenantId, async db => {
+      await db.insert(works).values([{ id: urgent, tenantId, initialChannel: "text" as const, initialInstruction: "Counsel response",
+        currentOwnerId: associate, status: "waiting" as const }, ...Array.from({length: 24}, (_, i) => ({
+        id: randomUUID(), tenantId, initialChannel: "text" as const, initialInstruction: "Completed " + i,
+        currentOwnerId: associate, status: "completed" as const,
+      }))]);
+      await db.execute(sql`INSERT INTO finnor_os.work_objective_loops
+        (tenant_id,work_id,objective,state,step_count,initial_channel,success_condition,deadline_at)
+        VALUES(${tenantId},${urgent},'Counsel response','waiting',1,'text','{"version":1,"mode":"all","criteria":[]}',
+          clock_timestamp()+interval '1 hour')`);
+    });
+    const page = (await (await desk(associate)).json()).works;
+    expect(page).toHaveLength(20);
+    const decisionIndex = page.findIndex((row: {id:string}) => row.id === diligence);
+    const riskIndex = page.findIndex((row: {id:string}) => row.id === urgent);
+    expect(decisionIndex).toBeGreaterThanOrEqual(0);
+    expect(riskIndex).toBeGreaterThan(decisionIndex);
+    expect(page[decisionIndex]).toMatchObject({ approvals: [{ actionId, actorCanReview: false }] });
+    expect(page[riskIndex]).toMatchObject({ atRisk: true, deadlineAt: expect.stringMatching(/Z$/) });
+    expect(page.findIndex((row: {status:string}) => row.status === "completed")).toBeGreaterThan(riskIndex);
+    expect(page.some((row:{id:string}) => row.id===treasury)).toBe(false);
+  });
+
   it("reads Work and approval eligibility at the same database snapshot", async () => {
     const writer = new pg.Client({ connectionString: databaseUrl, statement_timeout: 3_000 });
     const observer = new pg.Client({ connectionString: databaseUrl, statement_timeout: 3_000 });

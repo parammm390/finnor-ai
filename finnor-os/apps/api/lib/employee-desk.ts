@@ -212,46 +212,12 @@ export async function readEmployeeDesk(ctx: TenantContext, workId?: string, sele
     workId ? eq(works.id, workId) : or(eq(works.currentOwnerId, employeeId), eq(works.assignedTo, employeeId)));
   const { rows, eventRows, evidenceRows, approvals, exceptions, investigationId, exhibit, drafts } = await withTenantTransaction(
     tenantId, { userId: employeeId, readOnly: true, isolation: "repeatable read" }, async (db, client) => {
-      const rows = await db.select({
-        id: works.id, instruction: works.initialInstruction, status: works.status, updatedAt: works.updatedAt,
-        hasDecision: workId && ctx.role === "owner" ? sql<boolean>`EXISTS (
-          SELECT 1 FROM finnor_os.work_plan_revisions p
-          JOIN finnor_os.works w ON w.tenant_id=p.tenant_id AND w.id=p.work_id
-          WHERE p.tenant_id=${tenantId}::uuid AND p.work_id=${workId}::uuid AND p.status='active'
-            AND coalesce(w.current_owner_id,w.created_by)=${employeeId}::uuid
-            AND p.work_input_id=finnor_os.current_work_input_id(p.tenant_id,p.work_id)
-            AND (p.planning_snapshot ? 'sourcingDecision' OR p.planning_snapshot ? 'eligibilityDecision')
-        )` : sql<boolean>`false`,
-        evidenceIndexInstalled: sql<boolean>`to_regclass('finnor_os.work_event_evidence_upgrade') IS NOT NULL`,
-      }).from(works).where(visibility).orderBy(desc(works.updatedAt), desc(works.id)).limit(workId ? 1 : 20);
-      if (!rows.length) return { rows, eventRows: [], evidenceRows: [], approvals: [], exceptions: undefined, investigationId: null, exhibit: null, drafts: [] };
-      const selectedWorks = inArray(works.id, rows.map(row => row.id));
-
-      const recentEvents = db.select({
-        sequence: workEvents.seq, type: workEvents.eventType, status: workEvents.toStatus, createdAt: workEvents.createdAt,
-      }).from(workEvents)
-        .where(and(eq(workEvents.tenantId, tenantId), eq(workEvents.workId, works.id)))
-        .orderBy(desc(workEvents.seq)).limit(5).as("recent_event");
-      const eventRows = await db.select({ workId: works.id, event: {
-        sequence: recentEvents.sequence, type: recentEvents.type, status: recentEvents.status, createdAt: recentEvents.createdAt,
-      } }).from(works)
-        .innerJoinLateral(recentEvents, sql`true`).where(and(visibility, selectedWorks))
-        .orderBy(desc(recentEvents.sequence));
-
-      const workIds = rows.map(row => row.id);
-      const indexedRows = rows[0]!.evidenceIndexInstalled
-        ? (await db.execute<EvidenceRow>(indexedEmployeeDeskEvidenceQuery(tenantId, workIds))).rows
-        : undefined;
-      const evidenceRows = indexedRows && !indexedRows.some(row => row.workId === null)
-        ? indexedRows
-        : (await db.execute<EvidenceRow>(employeeDeskEvidenceQuery(tenantId, workIds))).rows;
-
       const directReview = and(isNull(authorityApprovalRequests.id), eq(domainActions.status, "pending"),
         exists(db.select({ id: actionLog.id }).from(actionLog).where(and(
           eq(actionLog.tenantId, tenantId), eq(actionLog.domainActionId, domainActions.id),
           inArray(actionLog.step, ["gate", "review_required"]),
         ))));
-      const nextApproval = db.select({
+      const pendingReviews = db.select({
         actionId: domainActions.id, actionType: domainActions.actionType, summary: domainActions.summary,
         sequence: authorityApprovalRequestSteps.sequence,
         approverCapability: sql<string>`coalesce(${authorityApprovalRequestSteps.approverCapability},
@@ -281,7 +247,56 @@ export async function readEmployeeDesk(ctx: TenantContext, workId?: string, sele
           directReview,
         )))
         .orderBy(desc(sql`coalesce(${authorityApprovalRequests.createdAt}, ${domainActions.createdAt})`), desc(domainActions.id))
-        .limit(5).as("next_approval");
+        .limit(5);
+      const nextApproval = pendingReviews.as("next_approval");
+      // Rank the visible assignment set before truncation. Use exactly the same
+      // review gates for selection and display. Authority is still evaluated
+      // on this snapshot for each selected step, never inferred from rank.
+      const deadline = sql`(SELECT min(l.deadline_at) FROM finnor_os.work_objective_loops l
+        WHERE l.tenant_id=${works.tenantId} AND l.work_id=${works.id}
+          AND l.state IN ('continue','waiting','awaiting_approval'))`;
+      const rank = sql`CASE WHEN ${exists(pendingReviews)} THEN 0
+        WHEN ${deadline} <= statement_timestamp() + interval '24 hours' THEN 1
+        WHEN ${works.status} IN ('blocked','failed','awaiting_approval') THEN 2 ELSE 3 END`;
+      const rows = await db.select({
+        id: works.id, instruction: works.initialInstruction, status: works.status, updatedAt: works.updatedAt,
+        deadlineAt: sql<string | null>`to_char(${deadline} AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`,
+        atRisk: sql<boolean>`coalesce(${deadline} <= statement_timestamp() + interval '24 hours',false)`,
+        hasDecision: workId && ctx.role === "owner" ? sql<boolean>`EXISTS (
+          SELECT 1 FROM finnor_os.work_plan_revisions p
+          JOIN finnor_os.works w ON w.tenant_id=p.tenant_id AND w.id=p.work_id
+          WHERE p.tenant_id=${tenantId}::uuid AND p.work_id=${workId}::uuid AND p.status='active'
+            AND coalesce(w.current_owner_id,w.created_by)=${employeeId}::uuid
+            AND p.work_input_id=finnor_os.current_work_input_id(p.tenant_id,p.work_id)
+            AND (p.planning_snapshot ? 'sourcingDecision' OR p.planning_snapshot ? 'eligibilityDecision')
+        )` : sql<boolean>`false`,
+        evidenceIndexInstalled: sql<boolean>`to_regclass('finnor_os.work_event_evidence_upgrade') IS NOT NULL`,
+      }).from(works).where(visibility).orderBy(
+        ...(workId ? [] : [rank, sql`CASE WHEN ${rank} < 3 THEN ${deadline} END ASC NULLS LAST`]),
+        desc(works.updatedAt), desc(works.id),
+      ).limit(workId ? 1 : 20);
+      if (!rows.length) return { rows, eventRows: [], evidenceRows: [], approvals: [], exceptions: undefined, investigationId: null, exhibit: null, drafts: [] };
+      const selectedWorks = inArray(works.id, rows.map(row => row.id));
+
+      const recentEvents = db.select({
+        sequence: workEvents.seq, type: workEvents.eventType, status: workEvents.toStatus, createdAt: workEvents.createdAt,
+      }).from(workEvents)
+        .where(and(eq(workEvents.tenantId, tenantId), eq(workEvents.workId, works.id)))
+        .orderBy(desc(workEvents.seq)).limit(5).as("recent_event");
+      const eventRows = await db.select({ workId: works.id, event: {
+        sequence: recentEvents.sequence, type: recentEvents.type, status: recentEvents.status, createdAt: recentEvents.createdAt,
+      } }).from(works)
+        .innerJoinLateral(recentEvents, sql`true`).where(and(visibility, selectedWorks))
+        .orderBy(desc(recentEvents.sequence));
+
+      const workIds = rows.map(row => row.id);
+      const indexedRows = rows[0]!.evidenceIndexInstalled
+        ? (await db.execute<EvidenceRow>(indexedEmployeeDeskEvidenceQuery(tenantId, workIds))).rows
+        : undefined;
+      const evidenceRows = indexedRows && !indexedRows.some(row => row.workId === null)
+        ? indexedRows
+        : (await db.execute<EvidenceRow>(employeeDeskEvidenceQuery(tenantId, workIds))).rows;
+
       const approvalRows = await db.select({ workId: works.id, approval: {
         actionId: nextApproval.actionId, actionType: nextApproval.actionType, summary: nextApproval.summary,
         sequence: nextApproval.sequence, approverCapability: nextApproval.approverCapability,
@@ -349,10 +364,11 @@ export async function readEmployeeDesk(ctx: TenantContext, workId?: string, sele
       }
     }
   }
-  return rows.map(({ id, instruction, status, updatedAt, hasDecision }) => {
+  return rows.map(({ id, instruction, status, updatedAt, hasDecision, deadlineAt, atRisk }) => {
     const evidence = evidenceRows.filter(item => item.workId === id);
     return {
       ...(exceptions?.has(id) ? { supplierExceptions: exceptions.get(id) } : {}),
+      ...(deadlineAt ? { deadlineAt, atRisk } : {}),
       ...(hasDecision ? { hasDecision: true } : {}),
       id, instruction, status, updatedAt, href: `/centropy/desk/work?workId=${id}`,
       events: eventRows.filter(item => item.workId === id).map(item => item.event),
