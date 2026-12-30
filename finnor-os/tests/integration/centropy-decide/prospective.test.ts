@@ -1,3 +1,4 @@
+import { replayCuts } from "./replay";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { expect, it, vi } from "vitest";
@@ -164,7 +165,7 @@ it.skipIf(!target)("releases each original only in response to a persisted quest
         await drain(workId);
         const record=await revisions();
         const review=record.filter(r=>r.event==="challenged").at(-1)!;
-        const next=review.pending.find(d=>d.kind==="investigate" && d.proposalKey?.includes("/ask-"));
+        const next=[review.next,...review.pending].find(d=>d.kind==="investigate" && d.proposalKey?.includes("/ask-"));
         const view=(await http.read("works/"+workId)).body.work.mandateProgress;
         expect(view.measures).toMatchObject({netProfit:null,collectedCash:null});
         if(stage===2){
@@ -195,6 +196,7 @@ it.skipIf(!target)("releases each original only in response to a persisted quest
         expect(strategy.chooseEvidenceRequest(review,at)).toEqual({...next,dueAt:at.toISOString()});
         expect(review).toEqual(snapshot);
         expect(strategy.chooseEvidenceRequest(review,new Date(next!.expiresAt!))).toBeNull();
+        if (process.env.DECIDE_BLOOD_TRACES) replayCuts(process.env.DECIDE_BLOOD_TRACES,review,next!,at);
         const altered=structuredClone(review);
         altered.method!.content+="!";
         const changed=structuredClone(review);
@@ -207,6 +209,17 @@ it.skipIf(!target)("releases each original only in response to a persisted quest
           {...review,mandate:{...review.mandate,grant:{...review.mandate.grant,maxQueries:0}}},
           {...review,evidenceDigest:"0".repeat(64)}])
           expect(strategy.chooseEvidenceRequest(invalid,at)).toBeNull();
+        // A future, shortened, extended or duplicated commitment cannot
+        // be silently reissued with the current clock and a fresh deadline.
+        for (const patch of [{dueAt:null},{dueAt:new Date(+at+1).toISOString()},
+          {expiresAt:new Date(Date.parse(next!.expiresAt!)-1).toISOString()},
+          {expiresAt:new Date(Date.parse(next!.expiresAt!)+1).toISOString()}]) {
+          const revision=structuredClone(review);
+          const bound=[revision.next,...revision.pending].find(d=>d.proposalKey===next!.proposalKey)!;
+          Object.assign(bound,patch);
+          expect(strategy.chooseEvidenceRequest(revision,at),JSON.stringify(patch)).toBeNull();
+        }
+        expect(strategy.chooseEvidenceRequest({...review,pending:[...review.pending,next!]},at)).toBeNull();
         if(mode==="design") {
           expect(JSON.parse(next!.reason.split(" for ")[1]!.split(" at fee")[0]!)).toEqual({batches:1,layers:2});
           expect(review.method?.content).toContain("10 permitted inputs");
@@ -216,6 +229,31 @@ it.skipIf(!target)("releases each original only in response to a persisted quest
           expect(review.method?.content).toContain("Maximum fees 20.");
           expect(next!.reason).toContain("Separate permission");
           break;
+        }
+        // Cross-owner acceptance gate. In this mode the source must see
+        // its own authorized worker receipt before it can release anything.
+        if (process.env.DECIDE_ASSERT_DISPATCH === "1") {
+          const {rows: receipts} = await admin.query(`SELECT
+            a.state AS assignment, q.status AS query, m.reserved_micros > 0 AS funded,
+            a.started_at < LEAST(m.deadline_at,$9::timestamptz)
+              AND a.completed_at < LEAST(m.deadline_at,$9::timestamptz) AS timely,
+            q.id = $11::uuid AS reported
+            FROM finnor_os.work_mandate_attempts m
+            JOIN finnor_os.workforce_assignments a ON a.tenant_id=m.tenant_id AND a.id=m.assignment_id
+              AND a.work_id=m.work_id AND a.agent_revision_id=m.agent_revision_id
+            JOIN finnor_os.work_objective_steps s ON s.tenant_id=m.tenant_id AND s.work_id=m.work_id
+              AND s.id=m.step_id AND s.objective_revision=m.generation
+              AND s.plan_revision_id=m.plan_id AND s.plan_node_id=m.node_id
+            JOIN finnor_os.work_query_executions q ON q.tenant_id=m.tenant_id
+              AND q.work_id=m.work_id AND q.id=s.query_execution_id AND q.work_input_id=$10
+            WHERE m.tenant_id=$1 AND m.work_id=$2 AND m.revision=$3 AND m.proposal_key=$4
+              AND m.evidence_digest=$5 AND m.generation=$6 AND m.policy_epoch=$7 AND m.activity=$8`,
+            [tenantId,workId,review.revision,next!.proposalKey,review.evidenceDigest,review.generation,
+              review.policy?.epoch??1,next!.activity,next!.expiresAt,workInputId,view.decisionRead?.executionId]);
+          expect(receipts, "Expected one current worker receipt for this evidence duty").toEqual([{
+            assignment:"completed", query:"succeeded", funded:true, timely:true, reported:true,
+          }]);
+          expect(view.decisionRead?.proposalKey).toBe(next!.proposalKey);
         }
         // Emulate a responsive evidence source only after commit. The
         // ordinary world read itself never constitutes a job observation.
@@ -228,8 +266,24 @@ it.skipIf(!target)("releases each original only in response to a persisted quest
       const latest=(await revisions()).at(-1)!;
       const {rows:[usage]}=await admin.query(`SELECT query_count,step_count,reserved_estimated_cost_micros
         FROM finnor_os.work_objective_loops WHERE tenant_id=$1 AND work_id=$2`,[tenantId,workId]);
-      console.info("DECIDE signed result",JSON.stringify({mode,requests:seen.size,usage,
-        selected:latest.selected.map(k=>k.split("/")[0]),net:latest.proposals.find(p=>latest.selected.includes(p.key))?.projectedNet}));
+      // Durations from durable rows include retries and wait time. Keep
+      // proposal keys, evidence payloads and actor identities out of traces.
+      const {rows:attempts}=await admin.query(`SELECT
+        round(extract(epoch FROM a.started_at-a.created_at)*1000) AS queue_ms,
+        round(extract(epoch FROM a.completed_at-a.started_at)*1000) AS worker_ms,
+        q.duration_ms AS query_ms, a.state AS assignment, q.status AS query,
+        m.proposal_key IS NOT NULL AND m.proposal_key IN
+          (SELECT p->>'proposalKey' FROM jsonb_array_elements(
+            (r.body->'pending') || jsonb_build_array(r.body->'next')) p
+            WHERE p->>'proposalKey' ~ '/ask-[a-f0-9]{64}$') AS evidence_request
+        FROM finnor_os.work_mandate_attempts m
+        JOIN finnor_os.workforce_assignments a ON a.id=m.assignment_id AND a.tenant_id=m.tenant_id AND a.work_id=m.work_id
+        JOIN finnor_os.work_mandate_revisions r ON r.tenant_id=m.tenant_id AND r.work_id=m.work_id AND r.revision=m.revision
+        JOIN finnor_os.work_objective_steps s ON s.tenant_id=m.tenant_id AND s.work_id=m.work_id AND s.id=m.step_id
+        LEFT JOIN finnor_os.work_query_executions q ON q.tenant_id=m.tenant_id AND q.work_id=m.work_id AND q.id=s.query_execution_id
+        WHERE m.tenant_id=$1 AND m.work_id=$2 ORDER BY m.revision,a.created_at`,[tenantId,workId]);
+      process.stdout.write("DECIDE signed result "+JSON.stringify({mode,requests:seen.size,usage,attempts,
+        selected:latest.selected.map(k=>k.split("/")[0]),net:latest.proposals.find(p=>latest.selected.includes(p.key))?.projectedNet})+"\n");
       off?.mockRestore();
     }
   } finally {
