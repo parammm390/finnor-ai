@@ -1386,9 +1386,25 @@ describe.skipIf(!available)("P5 governed PE Investment Committee runtime", () =>
       title: "Investment Committee Decision — P5 exact basis",
       rationale: "Finalized from the exact pinned policy, membership, Memo, Run, Questions, Votes, Dissent and Conditions.",
       idempotencyKey: finalizationKey,
+      forecast: {
+        horizon: new Date(Date.now() + 86_400_000).toISOString(), currency: "USD", benchmark: "Matched sector",
+        probabilityTargetBeatsBenchmark: 0.65, expectedTargetReturnBps: 800, lowReturnBps: -400, highReturnBps: 1600,
+        regime: "stress" as const, risk: "pricing" as const, thesis: "Repricing at renewal",
+        competingExplanation: "Temporary sector demand", criticalAssumption: "Low churn",
+        reversalCondition: "Renewal loss above plan",
+        alternatives: [{ action: "retain_cash" as const, terms: "Unencumbered", expectedReturnBps: 200, downsideBps: 0 }],
+      },
     };
     const finalized = await finalizeIcDecision(ctxA, request);
     const retried = await finalizeIcDecision(ctxA, request);
+    await expect(finalizeIcDecision(ctxA, { ...request, forecast: { ...request.forecast,
+      probabilityTargetBeatsBenchmark: 0.9 } })).rejects.toMatchObject({ code: "IC_IDEMPOTENCY_CONFLICT" });
+    const saved = (await admin.query("SELECT proposed_action FROM finnor_os.decision_receipts WHERE id=$1",
+      [finalized.receiptId])).rows[0].proposed_action;
+    expect(saved.forecast).toEqual(request.forecast);
+    expect(saved.investmentBasis.basis).toContainEqual(expect.objectContaining({
+      kind: "pe_investment_case", hash: expect.stringMatching(/^[a-f0-9]{64}$/),
+    }));
     finalDecisionId = idOf(finalized.decision);
     expect(finalized.idempotent).toBe(false);
     expect(retried.idempotent).toBe(true);

@@ -9850,6 +9850,148 @@
       "schema": {
         "type": "object",
         "properties": {
+          "forecast": {
+            "type": "object",
+            "properties": {
+              "horizon": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              "benchmark": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
+              },
+              "currency": {
+                "type": "string",
+                "pattern": "^[A-Z]{3}$"
+              },
+              "probabilityTargetBeatsBenchmark": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "expectedTargetReturnBps": {
+                "type": "integer",
+                "minimum": -10000,
+                "maximum": 1000000
+              },
+              "lowReturnBps": {
+                "type": "integer",
+                "minimum": -10000,
+                "maximum": 1000000
+              },
+              "highReturnBps": {
+                "type": "integer",
+                "minimum": -10000,
+                "maximum": 1000000
+              },
+              "regime": {
+                "type": "string",
+                "enum": [
+                  "expansion",
+                  "contraction",
+                  "stress",
+                  "transition",
+                  "unknown"
+                ]
+              },
+              "risk": {
+                "type": "string",
+                "enum": [
+                  "underwriting",
+                  "pricing",
+                  "diligence",
+                  "timing",
+                  "execution",
+                  "financing",
+                  "negotiation"
+                ]
+              },
+              "thesis": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 800
+              },
+              "competingExplanation": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 800
+              },
+              "criticalAssumption": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 800
+              },
+              "reversalCondition": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 800
+              },
+              "alternatives": {
+                "minItems": 1,
+                "maxItems": 8,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "action": {
+                      "type": "string",
+                      "enum": [
+                        "acquire",
+                        "follow_on",
+                        "operate",
+                        "refinance",
+                        "divest",
+                        "retain_cash",
+                        "renegotiate"
+                      ]
+                    },
+                    "terms": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 800
+                    },
+                    "expectedReturnBps": {
+                      "type": "integer",
+                      "minimum": -10000,
+                      "maximum": 1000000
+                    },
+                    "downsideBps": {
+                      "type": "integer",
+                      "minimum": -10000,
+                      "maximum": 1000000
+                    }
+                  },
+                  "required": [
+                    "action",
+                    "terms",
+                    "expectedReturnBps",
+                    "downsideBps"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "horizon",
+              "benchmark",
+              "currency",
+              "probabilityTargetBeatsBenchmark",
+              "expectedTargetReturnBps",
+              "lowReturnBps",
+              "highReturnBps",
+              "regime",
+              "risk",
+              "thesis",
+              "competingExplanation",
+              "criticalAssumption",
+              "reversalCondition",
+              "alternatives"
+            ],
+            "additionalProperties": false
+          },
           "expectedPacketRevision": {
             "type": "string",
             "pattern": "^sha256:[0-9a-f]{64}$"

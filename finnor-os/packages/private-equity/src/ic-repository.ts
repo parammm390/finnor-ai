@@ -1,3 +1,4 @@
+import { decisionBasisTx, parseForecast, type CapitalForecast } from "./capital-learning/forecast";
 import {assertEvidenceRunTransactionCurrent} from './evidence-execution/consumer';
 import { randomUUID } from "node:crypto";
 import { assertDeliverySessionTx } from "@finnor/security";
@@ -2762,6 +2763,7 @@ export async function finalizeIcDecision(ctx: PeMutationContext, input: {
   expectedCaseVersion: number;
   title: string;
   rationale: string;
+  forecast?: CapitalForecast;
   idempotencyKey: string;
 } & ExpectedPacket): Promise<{
   case: Record<string, unknown>;
@@ -2772,6 +2774,7 @@ export async function finalizeIcDecision(ctx: PeMutationContext, input: {
   authorityDecisionId: string;
   idempotent: boolean;
 }> {
+  const forecast = parseForecast(input.forecast);
   const bound = actorBoundContext(ctx);
   const actorId = canonicalActor(bound);
   [input.icCaseId, input.decisionProposalId].forEach((id) => assertPeUuid(id, "IC finalization reference"));
@@ -2802,6 +2805,7 @@ export async function finalizeIcDecision(ctx: PeMutationContext, input: {
       if (proposed.idempotencyKey !== input.idempotencyKey
         || Number(proposed.expectedCaseVersion) !== input.expectedCaseVersion
         || proposed.expectedPacketRevision !== input.expectedPacketRevision
+        || icSemanticHash(proposed.forecast) !== icSemanticHash(forecast)
         || existing.decision_title !== input.title.trim()
         || existing.decision_rationale !== input.rationale.trim()) {
         throw new PeDomainError("IC_IDEMPOTENCY_CONFLICT", "ICCase was finalized by a different immutable request");
@@ -2850,6 +2854,10 @@ export async function finalizeIcDecision(ctx: PeMutationContext, input: {
     const decisionId = randomUUID();
     const linkId = randomUUID();
     const at = new Date();
+    if (forecast && Date.parse(forecast.horizon) <= at.getTime()) {
+      throw new PeDomainError("IC_INVALID_INPUT", "The forecast horizon must follow the decision.");
+    }
+    const basis = await decisionBasisTx(client, process.tenant_id, process.investment_case_id);
     const expiredVerifications = await expiredConditionVerificationsTx(client, process.tenant_id, process.id, at);
     const expiredConditions = replay.conditionSnapshot.filter((condition) => condition.required
       && condition.type === "PRE_DECISION" && condition.state === "SATISFIED" && expiredVerifications.has(String(condition.id)));
@@ -2872,6 +2880,9 @@ export async function finalizeIcDecision(ctx: PeMutationContext, input: {
         action: "finalize_ic_decision", icCaseId: process.id, decisionProposalId: proposal.id,
         expectedCaseVersion: input.expectedCaseVersion, title: input.title.trim(), rationale: input.rationale.trim(),
         expectedPacketRevision: packet.id,
+        ...(forecast ? { forecast } : {}),
+        investmentBasis: { schema: 1, basis, underwritingRunId: process.primary_underwriting_run_id,
+          memoId: process.current_memo_id, recommendationId: process.current_recommendation_id },
         idempotencyKey: input.idempotencyKey,
       },
       actualResult: {
