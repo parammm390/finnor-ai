@@ -10,7 +10,7 @@ import type { PoolClient } from "pg";
 import { z } from "zod";
 import { withTenantTransaction, type LoadedEmployeeConversationThread } from "@finnor/db";
 import { FinancialExplanationSchema, type TenantContext } from "@finnor/shared-types";
-import { loadEnterpriseBeliefView, validateBeliefViewPin } from "../../private-equity/src/enterprise-beliefs";
+import { loadEnterpriseBeliefView, validateBeliefViewPin, withEnterpriseBeliefReadCut } from "../../private-equity/src/enterprise-beliefs";
 import { PeDomainError, type PeWorldRootRef } from "@finnor/private-equity/src/types";
 import { sequenceReply } from "./conversation-intent";
 import { legacyGreetingReply } from "./standalone-greeting";
@@ -63,14 +63,18 @@ type PinEvidence = Map<string, ReadonlySet<string> | null>;
 // Additionally bind every emitted citation to provenance visible at that cut.
 // A still-current root cannot bless an appended reference from a different book.
 async function currentReferences(ctx: TenantContext, pin: z.infer<typeof Pin>, client: PoolClient) {
-  if ((await validateBeliefViewPin({ auth: ctx }, pin, client, {recordExperience:false})).status !== "CURRENT") return null;
-  const view = await loadEnterpriseBeliefView({auth:ctx}, {root:pin.root as PeWorldRootRef,validAt:pin.validAt},
-    {client,recordExperience:false});
-  if (view.dependencyDigest !== pin.dependencyDigest || view.rights.revision !== pin.rightsRevision ||
-      view.tenantId !== ctx.tenantId || view.principalId !== pin.principalId) return null;
-  return new Set(view.claims.flatMap(claim => claim.provenance.map(ref =>
-    JSON.stringify([ref.id, `${ref.owner}:${ref.entityType}:${ref.revisionId}:${ref.contentDigest}`,
-      claim.knowledgeAt === view.knowledgeAt ? pin.knowledgeAt : claim.knowledgeAt]))));
+  // Reuse only this authenticated source read. A new access check must observe
+  // any changed rights or sources, even when it presents exactly the same pin.
+  return withEnterpriseBeliefReadCut(client, async () => {
+    if ((await validateBeliefViewPin({ auth: ctx }, pin, client, {recordExperience:false})).status !== "CURRENT") return null;
+    const view = await loadEnterpriseBeliefView({auth:ctx}, {root:pin.root as PeWorldRootRef,validAt:pin.validAt},
+      {client,recordExperience:false});
+    if (view.dependencyDigest !== pin.dependencyDigest || view.rights.revision !== pin.rightsRevision ||
+        view.tenantId !== ctx.tenantId || view.principalId !== pin.principalId) return null;
+    return new Set(view.claims.flatMap(claim => claim.provenance.map(ref =>
+      JSON.stringify([ref.id, `${ref.owner}:${ref.entityType}:${ref.revisionId}:${ref.contentDigest}`,
+        claim.knowledgeAt === view.knowledgeAt ? pin.knowledgeAt : claim.knowledgeAt]))));
+  });
 }
 
 async function currentAnswer(ctx: TenantContext, candidate: { instruction_text: string; final_outcome: unknown },
