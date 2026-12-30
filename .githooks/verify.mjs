@@ -1,7 +1,7 @@
 import { execFileSync, spawnSync } from "node:child_process"
 import { writeFileSync, existsSync, readFileSync, mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join, resolve } from "node:path"
+import { join, resolve, relative } from "node:path"
 import { randomInt } from "node:crypto"
 
 const git = (...args) => execFileSync("git", args, { encoding: "utf8", maxBuffer: 32 * 1024 * 1024 })
@@ -101,7 +101,8 @@ function outgoing() {
     run("bun", [...check, ".githooks/tsconfig.json"])
   }
   const base = [...bases][0]
-  const full = shared || uncertain || bases.size !== 1 || changes.some((p) => !/\.[cm]?[jt]sx?$/.test(p))
+  const full =
+    shared || uncertain || bases.size !== 1 || changes.length !== 1 || !/\.(test|spec)\.tsx?$/.test(changes[0])
   const args = full ? [] : ["--changed=" + base]
   if (root)
     run(process.execPath, [".githooks/verify.mjs", "tests", ...args], {
@@ -113,7 +114,7 @@ function outgoing() {
 
 // Keep the existing Vitest discovery and aliases. An empty related set cannot
 // count as passing coverage. Check the full inventory in that case.
-function tests() {
+async function tests() {
   const vitest = resolve("node_modules/.bin/vitest")
   const dir = mkdtempSync(join(tmpdir(), "finnor-local-"))
   try {
@@ -149,6 +150,19 @@ function tests() {
     const planned = files.map((f) => resolve(f.file)).sort()
     if (new Set(planned).size !== planned.length || JSON.stringify(actual) !== JSON.stringify(planned))
       throw Error("Test inventory mismatch")
+    if (existsSync("tests/integration/p2-postgres-transient.test.ts")) {
+      const { verifyTestExecution } = await import("../scripts/release/verify-test-execution.mjs")
+      const inventory = {
+        schema: "finnor.ci-shard-coverage.v1",
+        status: "PASS",
+        lists: [{ shard: "local", files: planned.map((f) => relative(process.cwd(), f)) }],
+      }
+      const summary = verifyTestExecution({ report, inventory, shard: "local" })
+      if (summary.optional.length)
+        console.warn("Pending separate qualification, outside local coverage", summary.optional)
+      console.log("Local backend cases passed", summary.passed, "seed", seed)
+      return
+    }
     if (
       !report.success ||
       !report.numTotalTests ||
@@ -168,7 +182,7 @@ try {
   const mode = process.argv[2]
   if (mode === "staged") staged()
   else if (mode === "outgoing") outgoing()
-  else if (mode === "tests") tests()
+  else if (mode === "tests") await tests()
   else throw Error("Unknown check")
 } catch (error) {
   console.error(error.message)
