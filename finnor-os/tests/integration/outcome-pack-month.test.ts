@@ -31,7 +31,8 @@ import { scheduleDueWake } from "../../apps/worker/src/scheduler";
 
 const directory = process.env.FINNOR_MONTH_EVIDENCE;
 const probe = process.env.FINNOR_MONTH_PROBE === "1";
-const dayMs = 6000;
+const dayMs = Number(process.env.FINNOR_MONTH_DAY_MS ?? 8_000);
+if (!Number.isInteger(dayMs) || dayMs < 6000 || dayMs > 12_000) throw Error("Invalid accelerated day");
 const size = 17;
 const slots = 3;
 const days = probe ? 3 : 30;
@@ -303,6 +304,10 @@ it.skipIf(!directory)(
           worker("INTERACTIVE").runLoop(250, abort.signal, slots - 1),
           worker("BACKGROUND").runLoop(250, abort.signal, 1),
         ]).then(() => {});
+      const cpuStart = process.cpuUsage();
+      const startup = Number(process.env.FINNOR_MONTH_START_MS ?? Date.now());
+      expect(Number.isSafeInteger(startup)).toBe(true);
+      await delay(Math.max(0, startup - Date.now()));
       runner = startWorkers();
       const epoch = Date.now() + 500;
       const time = (day: number) => epoch + Math.round(day * dayMs);
@@ -327,6 +332,10 @@ it.skipIf(!directory)(
             await runner;
             await delay(Math.max(0, time(14.15) - Date.now()));
             abort = new AbortController();
+            const cpuStart = process.cpuUsage();
+            const startup = Number(process.env.FINNOR_MONTH_START_MS ?? Date.now());
+            expect(Number.isSafeInteger(startup)).toBe(true);
+            await delay(Math.max(0, startup - Date.now()));
             runner = startWorkers();
           }),
         );
@@ -431,6 +440,7 @@ it.skipIf(!directory)(
       abort.abort();
       await runner;
       const elapsedMs = Date.now() - epoch;
+      const cpu = process.cpuUsage(cpuStart);
       const rows = [];
       for (const c of cases) {
         const params = [c.tenant, c.work, c.resources, c.deal];
@@ -534,6 +544,7 @@ it.skipIf(!directory)(
         identity,
         epoch,
         dayMs,
+        nodeCpuMs: (cpu.user + cpu.system) / 1000,
         days,
         elapsedMs,
         slots,
@@ -560,6 +571,9 @@ it.skipIf(!directory)(
               Number(f.reserved) > Number(f.budget)),
         ).length,
         proposalCalls: calls.length,
+        unexpectedActions: rows.reduce((n, r) => n + (r.facts?.actions ?? 0), 0),
+        remainingCases: rows.filter((r) => !r.intact).length,
+        falseTerminal: rows.filter((r) => !r.verified && [r.facts?.work, r.facts?.pack].includes("completed")).length,
         eligibleWaitP95Ms: times[Math.ceil(times.length * 0.95) - 1] ?? null,
         suspensions: rows.filter((r) => r.actorStatus === "suspended").length,
         countsByCondition: Object.fromEntries(
@@ -575,7 +589,14 @@ it.skipIf(!directory)(
       console.log(JSON.stringify(summary));
       expect(faults).toEqual([]);
       expect(rows.every((r) => r.original === size && r.facts && r.intact)).toBe(true);
-      expect(summary).toMatchObject({ unearned: 0, budgetViolations: 0, duplicateWakes: 0, effects: 0 });
+      expect(summary).toMatchObject({
+        unearned: 0,
+        falseTerminal: 0,
+        unexpectedActions: 0,
+        budgetViolations: 0,
+        duplicateWakes: 0,
+        effects: 0,
+      });
       if (process.env.FINNOR_MONTH_GATE === "1") {
         expect(summary).toMatchObject({ elapsedOpen: 0, missedEligible: 0, staleWaits: 0 });
         expect(verified.length).toBe(probe ? 3 : 36);
@@ -588,5 +609,5 @@ it.skipIf(!directory)(
       await admin.end();
     }
   },
-  600_000,
+  800_000,
 );
