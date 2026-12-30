@@ -584,6 +584,40 @@ function divisor(x:number,y:number) {
   return x || 1;
 }
 
+// A single rate and a fixed fee can turn old totals into superficially
+// different readings after rounding. For a positive rate the sorted order
+// on each arm is preserved. Check both marginal distributions, so mere
+// rearrangement within an input cell never establishes fresh volume.
+function compatibleTariff(earlier:Job[],later:Job[],arms:string[]) {
+  if (earlier.length!==later.length || earlier.length<2) return false;
+  const prices=(jobs:Job[],k:string)=>jobs.map(j=>j.paid[k]!.cost).sort((a,b)=>a-b);
+  const x=arms.flatMap(k=>prices(earlier,k));
+  const y=arms.flatMap(k=>prices(later,k));
+  if (new Set(x).size<3) return false;
+  // One grid step is the combined slack of two half-step rounding
+  // intervals. Cap at a cent even for whole-number presentations.
+  const step=y.every(n=>n%100===0)?100:y.every(n=>n%10===0)?10:1;
+  // Eliminate the common fee. Every pair bounds the same slope, and
+  // intersecting those bounds is equivalent to finding a common fee.
+  let low=0n,lowDen=1n,high=0n,highDen=0n;
+  for (let i=0;i<x.length;i++) for (let j=0;j<i;j++) {
+    const delta=x[i]!-x[j]!;
+    const difference=y[i]!-y[j]!;
+    if (!delta) {
+      if (Math.abs(difference)>step) return false;
+      continue;
+    }
+    const rise=delta>0?difference:-difference;
+    if (rise+step<=0) return false;
+    const run=BigInt(Math.abs(delta));
+    const lower=BigInt(rise-step),upper=BigInt(rise+step);
+    if (lower*lowDen>low*run) { low=lower; lowDen=run; }
+    if (!highDen || upper*highDen<high*run) { high=upper; highDen=run; }
+    if (low*highDen>high*lowDen) return false;
+  }
+  return true;
+}
+
 // A novel receipt for an unchanged job supplies no evidence for a switch.
 // Match the decisive pair only, so changing a third price cannot create
 // a new contrast. Pool all prior jobs, including those previously unused.
@@ -600,12 +634,36 @@ function repeatedChanges(b:Ledger,changes:Change[],seen:Ledger[]) {
     group.push(change);
     pairs.set(key,group);
   }
-  let most=0, scaled=0;
+  let most=0, scaled=0, rounded=0;
   // An arbitrary pair can always be fitted by an affine map. A change
   // in both scale and level needs a second, different price pair.
   const transforms=new Map<string,{price:number;delta:number;n:number;varied:boolean}>();
   for (const group of pairs.values()) {
     const {choice,alternative}=group[0]!;
+    const cell=(j:Job)=>JSON.stringify(b.columns.map(k=>j.inputs[k]));
+    const active=new Map<string,Job[]>();
+    for (const {job} of group) {
+      const key=cell(job),jobs=active.get(key) ?? [];
+      jobs.push(job);
+      active.set(key,jobs);
+    }
+    // Match entire cells against one earlier date at a time. A different
+    // price list can apply in each cell. A cell can be charged only once.
+    for (const old of seen) {
+      const priorCells=new Map<string,Job[]>();
+      for (const job of old.jobs) {
+        const key=cell(job),jobs=priorCells.get(key) ?? [];
+        jobs.push(job);
+        priorCells.set(key,jobs);
+      }
+      for (const [key,jobs] of active) {
+        const before=priorCells.get(key);
+        if (before && compatibleTariff(before,jobs,[choice,alternative])) {
+          rounded+=jobs.length;
+          active.delete(key);
+        }
+      }
+    }
     const rays=new Map<string,number>();
     type Pair={price:number;delta:number;n:number};
     const contexts=new Map<string,Map<string,Pair>>();
@@ -685,7 +743,7 @@ function repeatedChanges(b:Ledger,changes:Change[],seen:Ledger[]) {
   // The same job may satisfy several models. Use the largest suspected
   // overlap, not their sum. This cannot prove custody or identify every
   // combination of unrelated adjustments.
-  return Math.max(most,scaled);
+  return Math.max(most,scaled,rounded);
 }
 
 // Apply the same group condition to the competing operating table at

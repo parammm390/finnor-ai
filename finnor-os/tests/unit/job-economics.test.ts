@@ -613,3 +613,22 @@ it("checks proportional reuse on signed amounts beyond floating point cross prod
     expect(observed.checks![0]!.remaining).toBe(0);
   }
 });
+
+it("does not count a newly rounded tariff on previously observed charges as new volume",()=>{
+  const opening=flatCost(1,"a");
+  const before=readJobs(opening)!;
+  const test=analyzeJobs(before)!;
+  const reserve={seen:[before],displaced:0};
+  for(const places of [2,3,4]) {
+    const later=flatCost(2,"a").map((row,i)=>({
+      ...row,cost:(Number(opening[i]!.cost)*1.03729+2.0481).toFixed(places),
+    }));
+    const check=exercise(test,readJobs(later.reverse())!,false,reserve);
+    expect(check.valid).toBe(false);
+    expect(check.checks![0]!.remaining).toBe(0);
+  }
+  const fresh=flatCost(2,"a").map((row,i)=>({
+    ...row,cost:(Number(row.cost)*1.03729+2.0481+(Math.floor(i/2)%7)*0.05).toFixed(2),
+  }));
+  expect(exercise(test,readJobs(fresh)!,false,reserve).valid).toBe(true);
+});
