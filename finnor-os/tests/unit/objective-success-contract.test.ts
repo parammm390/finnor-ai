@@ -10,6 +10,26 @@ import { evaluateObjectiveSuccessCondition, resolveCommercialIntake, privateEqui
 import openapi from "../../openapi.json";
 
 describe("Objective business-success contract", () => {
+  it("carries a wake across continuation plans once, never across objective revisions", async () => {
+    const event = { id: "event", status: "matched", eventType: "document.source_revision", workId: "work" };
+    const wait = { status: "satisfied", expectedEventType: event.eventType, matchedEventId: event.id,
+      planRevisionId: "watch", objectiveRevision: 2 };
+    const evaluate = (minimumCount: number, objectiveRevision?: number, source = event) =>
+      evaluateObjectiveSuccessCondition({
+        tenantId: "t", loopId: "loop", workId: "work", stepNumber: 2, planRevisionId: "continue", objectiveRevision,
+        condition: { version: 1, mode: "all", source: "explicit", statement: "Verify document arrival",
+          criteria: [{ kind: "matched_wait", minimumCount, eventType: event.eventType }] },
+        inspection: { actions: [], operations: [], businessEffects: [], computerRuns: [], delegations: [],
+          eventWaits: [{ ...wait, id: "one" }, { ...wait, id: "two" }], integrationEvents: [source] },
+        evidence: [],
+      });
+    expect((await evaluate(1, 2)).state).toBe("verified");
+    expect((await evaluate(2, 2)).state).toBe("unsatisfied");
+    expect((await evaluate(1, 3)).state).toBe("unsatisfied");
+    expect((await evaluate(1)).state).toBe("unsatisfied");
+    expect((await evaluate(1, 2, { ...event, workId: "foreign" })).state).toBe("unsatisfied");
+  });
+
   it("requires distinct current sources even if a planner repeats an event or varies a delegation claim", async () => {
     const event = { id: "e", status: "matched", eventType: "evidence.received", workId: "work" };
     const wait = { id: "w", status: "satisfied", expectedEventType: event.eventType, matchedEventId: event.id, planRevisionId: "current" };
