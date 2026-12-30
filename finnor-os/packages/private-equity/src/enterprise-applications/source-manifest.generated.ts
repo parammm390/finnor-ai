@@ -240,7 +240,7 @@ export default {
     },
     {
       "path": "src/lib/centropy/capability-manifest.generated.json",
-      "sha256": "a78edea3f553431df2df3176c14a9bc72715937c10abcef83a22653272c9d48f"
+      "sha256": "d681676c1031987c4a3042fe25680efcbda4d1b9831b9227c5dd338997e85559"
     },
     {
       "path": "package-lock.json",
