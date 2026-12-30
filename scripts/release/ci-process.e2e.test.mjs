@@ -976,7 +976,7 @@ test("actual process graph passes and damaged workflow copies are rejected", () 
     ["missing-source-aggregate", "source-checks.yml", "fail-closed aggregate", text => text.replace("sourceCheckFailures", "ignoredSourceFailures")],
     ["missing-generated-source-chain", "source-checks.yml", "full generated chain", text => text.replace("npm run release:generated:check", "true")],
     ["source-lint-discards-exit-code", "source-checks.yml", "source lint must consume", text => text.replace('test "$LINT_EXIT_CODE" = 0', "true")],
-    ["missing-economic-constructor-check", "source-checks.yml", "full generated chain", text => text.replace("node --import=tsx scripts/y1/build-constructor.mts --check", "true")],
+    ["missing-economic-constructor-check", "source-checks.yml", "full generated chain", text => text.replace("node --import=tsx scripts/y1/build-constructor.mts --check || report_failure", "true || report_failure")],
     ["missing-backend-execution-proof", "ci.yml", "observed Vitest results", text => text.replace("node ../scripts/release/verify-test-execution.mjs", "echo")],
   ]
   // Keep every mutation on disk and run the real verifier against all workflows.
