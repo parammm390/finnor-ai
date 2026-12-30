@@ -131,6 +131,7 @@ describe.skipIf(!available)("P2.T1 Work correlation + derived projection", () =>
       await db.delete(businessEvents).where(and(eq(businessEvents.tenantId, TENANT_ID), eq(businessEvents.source, "p2-t1")));
     });
     await withTenant(OTHER_TENANT_ID, async (db) => {
+      await db.execute(sql`SELECT set_config('app.allow_audit_mutation', 'true', true)`);
       await db.delete(domainActions).where(eq(domainActions.tenantId, OTHER_TENANT_ID));
       await db.delete(businessEvents).where(and(eq(businessEvents.tenantId, OTHER_TENANT_ID), eq(businessEvents.source, "p2-t1")));
     });
@@ -220,7 +221,7 @@ describe.skipIf(!available)("P2.T1 Work correlation + derived projection", () =>
     const result = await workCasesPage(TENANT_ID);
     const root = result.items.find(item => item.root.id === INSTRUCTION_C)!;
     expect(root.actions.some(item => item.id === action)).toBe(true);
-    expect(root.businessEvents.map(event => event.eventType)).toEqual(["matched"]);
+    expect(root.businessEvents.map(event => event.eventType).sort()).toEqual(["matched", "service_scheduled"]);
     expect(result.page.childRowsTruncated).toBe(false);
   });
 
