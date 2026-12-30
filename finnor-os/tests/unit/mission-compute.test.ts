@@ -141,3 +141,43 @@ it("charges a capacity lot only if used and explores every legal combination ind
     assert.equal(Number(result.estimates[0]!.marginal!.display),(yes-now)*3/5-2000);
   }
 });
+
+it("keeps an independently permitted read when token coverage is unknown or uncapped", () => {
+  const f = facts(false);
+  const free: InspectionRoute = { ...f.routes[0]!, id: "read", evidenceKey: "document", kind: "exact_read", requiredRight: undefined };
+  const model: InspectionRoute = { ...free, id: "expensive", kind: "stronger_model", evidenceKey: "inference",
+    upperTokens: 50, costs: { ...free.costs, fee: "1" } };
+  f.routes = [model, free];
+  for (const unknown of [0,1]) {
+    const q = admitMissionCompute(parent, f, { ...envelope, cap: null, available: null, unknown });
+    assert.equal(q.selected, "read");
+    assert.equal(q.estimates[0]?.reason, "insufficient_compute");
+  }
+});
+
+it("does not let an ill-formed optional forecast suppress the other routes or buy extra search", () => {
+  const f = facts(false);
+  const broken = structuredClone(f.routes[0]!);
+  broken.id = "untrusted";
+  broken.outcomes[0]!.probability = "-0.4";
+  f.routes.unshift(broken);
+  const result = assess(f);
+  assert.equal(result.selected, "ask");
+  assert.equal(result.estimates[0]?.reason, "invalid_distribution");
+});
+
+it("limits provider expiry to the route that depends on it, including metered queries", () => {
+  const f = facts(false), method = f.routes[0]!;
+  const model = { ...method, id:"metered", kind:"query" as const, upperTokens:2,
+    usableUntil:1190, costs:{...method.costs,fee:"0"} };
+  f.routes.unshift(model);
+  const denied = assess(f);
+  assert.equal(denied.selected,method.id);
+  assert.equal(denied.estimates[0]!.reason,"late");
+  assert.equal(denied.latestSafeStart,1800);
+  model.usableUntil=1300;
+  const available = assess(f);
+  assert.equal(available.selected,"metered");
+  assert.equal(available.latestSafeStart,1100);
+  assert.equal(available.modelRequired,true);
+});

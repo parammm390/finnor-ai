@@ -21,6 +21,8 @@ export type InspectionRoute = {
   evidenceKey: string;
   /** Current, independently read rights. An observation never adds a grant. */
   requiredRight?: string;
+  /** Exclusive capability or price expiry applies only to this method. */
+  usableUntil?: number;
   upperTokens: number | null;
   elapsedMs: Record<"queue" | "coldStart" | "reconstruction" | "switching" | "run" | "retry" | "verification" | "review", number | null>;
   /** Nonoverlapping incremental costs, after conversion into the objective unit.
@@ -143,14 +145,25 @@ export function admitMissionCompute(parent: ComputeParent, frontier: MissionFron
     if (!route.outcomes.length || timeFields.some(k => elapsedMs[k] == null)) return reject("unknown_timing_or_outcomes");
     unique(route.outcomes.map(o => o.id));
     const duration = num(timeFields.reduce((total, k) => total + num(elapsedMs[k]!), 0));
-    out.latestSafeStart = parent.deadlineAt - duration;
-    if (remainingMs === 0 || duration > remainingMs) return reject("late");
+    const deadline = Math.min(parent.deadlineAt, num(route.usableUntil ?? parent.deadlineAt));
+    out.latestSafeStart = deadline - duration;
+    if (remainingMs === 0 || duration > remainingMs ||
+        route.usableUntil !== undefined && now >= out.latestSafeStart) return reject("late");
     if (upperTokens == null || kind === "stronger_model" && upperTokens === 0) return reject("unknown_token_bound");
-    if (num(upperTokens) > 0 && envelope.cap !== null &&
-      (envelope.available === null || upperTokens > envelope.available)) return reject("insufficient_compute");
+    if (num(upperTokens) > 0 && (envelope.cap === null || envelope.unknown !== 0 ||
+      envelope.available === null || upperTokens > envelope.available)) return reject("insufficient_compute");
     if (costFields.some(k => costs[k] == null)) return reject("unknown_conversion");
     const total = sumRationals(costFields.map(k => money(costs[k]!)));
     out.totalCost = exact(total);
+    // Exclude invalid forecasts before they consume the shared search budget.
+    // Keep null probabilities so the owner can still see break-even terms.
+    let probabilities: R[] | null = null;
+    try {
+      const known = route.outcomes.flatMap(o => o.probability == null ? [] : [R.decimal(o.probability)]);
+      if (known.length === route.outcomes.length) probabilities = known;
+      const comparison = sumRationals(known).compare(ER_ONE);
+      if (comparison > 0 || probabilities && comparison !== 0) return reject("invalid_distribution");
+    } catch { return reject("invalid_distribution"); }
     let choices: Alternative[];
     try {
       choices = route.outcomes.map(o => solve(f, new Set([...f.knownFacts, ...o.facts]), now + duration, budget));
@@ -168,9 +181,7 @@ export function admitMissionCompute(parent: ComputeParent, frontier: MissionFron
       out.breakEven = { observation: route.outcomes[high.index]!.id,
         probability: fallback.value.add(total).sub(low.value).div(high.value.sub(low.value)).exact() };
     }
-    if (route.outcomes.some(o => o.probability == null)) return reject("unknown_probability");
-    const probabilities = route.outcomes.map(o => R.decimal(o.probability!));
-    if (sumRationals(probabilities).compare(ER_ONE)) return reject("invalid_distribution");
+    if (!probabilities) return reject("unknown_probability");
     const posterior = sumRationals(choices.map((a,i) => a.value.mul(probabilities[i]!)));
     const gross = posterior.sub(fallback.value), gain = gross.sub(total);
     out.gross = exact(gross);
@@ -198,7 +209,7 @@ export function admitMissionCompute(parent: ComputeParent, frontier: MissionFron
     selected: request ? null : winner?.id ?? null, permissionFor: request?.id ?? null,
     strongestRejected: request && winner ? winner.id : strongest?.id ?? null,
     latestSafeStart: (request ?? winner)?.latestSafeStart ?? null,
-    fallback: describe(fallback, unit), estimates, modelRequired: !request && winner?.kind === "stronger_model",
+    fallback: describe(fallback, unit), estimates, modelRequired: !request && (winner?.upperTokens ?? 0) > 0,
     executionAuthorityGranted: false as const, reservation: null, verifiedCash: null,
     qualification: "CONDITIONAL_ON_SUPPLIED_CURRENT_FACTS" as const,
   };

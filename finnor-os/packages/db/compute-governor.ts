@@ -41,13 +41,17 @@ export async function acquireComputeResourceLeases(input: {
   try {
     await client.query("BEGIN");
     const policies = await client.query<{
-      resource_key: string; capacity: number; per_tenant_capacity: number;
+      resource_key: string; enabled: boolean; capacity: number; per_tenant_capacity: number;
       interactive_reserve: number; lease_seconds: number; next_fence: string;
-    }>({ name: "compute-policies-v1", text: `
-      SELECT resource_key,capacity,per_tenant_capacity,interactive_reserve,lease_seconds,next_fence
-        FROM compute_resource_policies WHERE resource_key=ANY($1::text[]) AND enabled
+    }>({ name: "compute-policies-v2", text: `
+      SELECT resource_key,enabled,capacity,per_tenant_capacity,interactive_reserve,lease_seconds,next_fence
+        FROM compute_resource_policies WHERE resource_key=ANY($1::text[])
        ORDER BY resource_key FOR UPDATE`,
       values: [keys] });
+    // An optional policy can be absent. An explicitly disabled model is a
+    // revocation and must never fall through to the broader provider cap.
+    const disabled = policies.rows.find(p => p.enabled === false);
+    if (disabled) throw new Error("Compute resource policy is disabled: " + disabled.resource_key);
     const configured = new Set(policies.rows.map((row) => row.resource_key));
     const missingRequired = [...new Set(input.requiredResourceKeys ?? [])].filter((key) => !configured.has(key));
     if (missingRequired.length) {
@@ -156,7 +160,7 @@ export async function renewComputeResourceLeases(leases: readonly ComputeResourc
          SET heartbeat_at=clock_timestamp(),
              expires_at=clock_timestamp()+(p.lease_seconds::text||' seconds')::interval
         FROM compute_resource_policies p
-       WHERE l.id=ANY($1::uuid[]) AND p.resource_key=l.resource_key
+       WHERE l.id=ANY($1::uuid[]) AND p.resource_key=l.resource_key AND p.enabled
          AND l.released_at IS NULL AND l.expires_at>clock_timestamp()`,
     [matched.rows.map((row) => row.id)]);
     if (renewed.rowCount !== leases.length) {
