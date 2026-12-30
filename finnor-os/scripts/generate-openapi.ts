@@ -573,6 +573,13 @@ const paths = {
     post: icMutation(IcCreateCaseSchema, "ICCase opened against one exact P1 InvestmentCase and committee configuration", []),
     get: { security: secured, responses: { "200": { description: "Bounded tenant-scoped IC Case list with exact P1, P3, P4, Recommendation, and Decision references" } } },
   },
+  "/api/private-equity/ic/learning": {
+    get: { security: secured, parameters: [
+      { name: "asOf", in: "query", required: false, schema: { type: "string", format: "date-time" }, description: "UTC knowledge cut with six fractional digits" },
+      { name: "decision", in: "query", required: false, schema: { type: "string", format: "uuid" }, description: "Inspect the original basis within the specified cut" },
+    ], responses: { "200": { description: "Owner-only capital review or verified decision-time revisions" },
+      "404": { description: "Case or evidence unavailable" } } },
+  },
   "/api/private-equity/ic/assignments": {
     get: { security: secured, parameters: [
       { name: "caseId", in: "query", required: false, schema: { type: "string", format: "uuid" }, description: "Together with revision, read only the assigned voting packet." },

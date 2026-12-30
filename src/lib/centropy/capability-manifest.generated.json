@@ -1923,6 +1923,34 @@
       "source": "finnor-os/apps/api/app/api/private-equity/ic/cases/[id]/decision-proof/route.ts"
     },
     {
+      "capabilityId": "http.get.private-equity.ic.learning",
+      "family": "ic",
+      "owner": "@finnor/private-equity",
+      "transport": "http",
+      "method": "GET",
+      "routePattern": "private-equity/ic/learning",
+      "routeDepth": 3,
+      "classification": "READ",
+      "kind": "read",
+      "userProduct": true,
+      "agentProduct": false,
+      "modelCallable": false,
+      "humanOnly": false,
+      "adminOnly": false,
+      "systemOnly": false,
+      "requiredContext": [],
+      "authorityClass": "query",
+      "effectClass": null,
+      "verificationClass": "canonical_read",
+      "presentationTargets": [
+        "CANVAS"
+      ],
+      "invalidationTags": [],
+      "timeoutClass": "READ",
+      "tests": [],
+      "source": "finnor-os/apps/api/app/api/private-equity/ic/learning/route.ts"
+    },
+    {
       "capabilityId": "http.get.queries",
       "family": "query",
       "owner": "@finnor/orchestration",

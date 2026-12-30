@@ -130,6 +130,7 @@
       ["organization/transformation-programs/trial",4],
       ["private-equity/ic/assignments",4],
       ["private-equity/ic/cases",4],
+      ["private-equity/ic/learning",4],
       ["threads/:id/canvas",4],
       ["underwriting/model-versions/diff",4],
       ["underwriting/runs/:id",4],

@@ -8,7 +8,7 @@ const returnBps = z.number().int().min(-10_000).max(1_000_000);
 // The event is observable for a declined target too. Do not label a target's
 // performance as the return the fund could have earned by owning it.
 export const CapitalForecastSchema = z.object({
-  horizon: z.string().datetime(),
+  horizon: z.string().datetime().refine(value => !/\.\d{4,}Z$/.test(value)),
   benchmark: z.string().trim().min(1).max(120),
   currency: z.string().regex(/^[A-Z]{3}$/),
   probabilityTargetBeatsBenchmark: z.number().min(0).max(1),
