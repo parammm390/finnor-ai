@@ -3,6 +3,7 @@
  * authorizations, execution outcomes, restatements, and dual-ledger
  * reconciliations in finnor_os.s7_economic_records with tenant/principal
  * isolation and preimage verification. Never grants execution authority. */
+import { ZodError } from 'zod';
 import { readableEmployeeWorkIds } from '../../db';
 import type { EconomicRef } from '../../shared-types/src/economic-attribution';
 import type {
@@ -612,7 +613,21 @@ export async function readEnterpriseFieldTestValue(
   const original=history.records.find(entry=>entry.kind==='PREREGISTRATION' && entry.ref.id===record.estimandId);
   if (original) await requireSupplierWork(ctx,parseFieldTestMandate(original.payload.mandate));
   const assessed=record.payload.assessmentEvidence as AssessedFieldEvidence|undefined;
-  let stale = !history.complete || history.hasFieldTestEntriesCommittedAfterCut ||
+  // A historical line may predate the current decoder. Keep the
+  // assessment readable, but withhold both amounts until reconciliation.
+  // Scope checks and supplier reads must still run and propagate denials.
+  const lines: FieldTestAccountingLine[] = [];
+  let malformed = false;
+  for (const { payload } of history.records) {
+    if (payload.entryKind !== 'ACCOUNTING_LINE' && payload.entryKind !== 'INCREMENTAL_COST') continue;
+    try {
+      lines.push(parseFieldTestAccountingLine(payload.entry));
+    } catch (error) {
+      if (!(error instanceof ZodError)) throw error;
+      malformed = true;
+    }
+  }
+  let stale = malformed || !history.complete || history.hasFieldTestEntriesCommittedAfterCut ||
     history.records.some(entry=>entry.kind==='ASSESSMENT' && entry.ref.id!==id &&
       Date.parse(entry.knowledgeAt)>=Date.parse(record.knowledgeAt));
   for (const posted of assessed?.supplierPostings ?? []) {
@@ -637,6 +652,10 @@ export async function readEnterpriseFieldTestValue(
     attributed: stale ? null : ledger.attributableNetProfitAfterCosts,
     comparison: priceLeakage.comparison,
     cases: priceLeakage.cases,
-    gapReasons: [...value.reasons, ...(stale ? ['PRICE_RECONCILIATION_HISTORY_CHANGED'] : [])],
+    gapReasons: [
+      ...value.reasons,
+      ...(malformed ? ['INVALID_ACCOUNTING_LINE'] : []),
+      ...(stale ? ['PRICE_RECONCILIATION_HISTORY_CHANGED'] : []),
+    ],
   };
 }

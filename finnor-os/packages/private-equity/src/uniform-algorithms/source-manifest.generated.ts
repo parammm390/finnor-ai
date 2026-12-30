@@ -6124,7 +6124,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/enterprise-field-test-ledger.ts",
-      "sha256": "eab0993351e7a035f758e9b577bbb422d5478b2a49b88f0083279beab6205505"
+      "sha256": "4cfd7e66bd7fbad1ad322d9fe3c7b3eacebbf90755113c2e0ace7ed9907b52f4"
     },
     {
       "path": "finnor-os/packages/shared-types/src/field-test-attribution.ts",
@@ -7271,5 +7271,5 @@ export default {
       "sha256": "96f6d81ad38c756ee67e6f1d66f297a1c9348d62dc99af58ba697ea288993a00"
     }
   ],
-  "sourceDigest": "739ae6d3cb67a0a3c1cebb83d099fa8ddbbc8eeb112da838f327dec84c41221d"
+  "sourceDigest": "4a4fac5c4761dc1a12c79f0fd58bf45f03b7cdae99295493c878d3fad1bfa41a"
 } as const;

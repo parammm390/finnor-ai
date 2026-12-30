@@ -84,4 +84,36 @@ describe('S7 read-only price-leakage projection', () => {
       status: 'RECONCILIATION_REQUIRED', recognized: null,
     });
   });
+
+  it.each(['ACCOUNTING_LINE', 'INCREMENTAL_COST'])('withholds both amounts for an unreadable %s on an otherwise current cut', async entryKind => {
+    const assessment = record();
+    readRecord.mockResolvedValue({
+      ...assessment,
+      payload: {
+        ...assessment.payload,
+        reconciliation: {
+          ...assessment.payload.reconciliation,
+          fieldAttributionLedger: {
+            recognizedNetProfitAfterCosts: money('60'), attributableNetProfitAfterCosts: money('41'),
+          },
+        },
+      },
+    });
+    readHistory.mockResolvedValue({
+      complete: true, hasFieldTestEntriesCommittedAfterCut: false,
+      records: [{payload: {entryKind, entry: {lineId: 'private-incomplete-line'}}}],
+    });
+    const result = await readEnterpriseFieldTestValue(ctx, 'assessment');
+    expect(result).toMatchObject({
+      status: 'RECONCILIATION_REQUIRED', recognized: null, attributed: null,
+      gapReasons: expect.arrayContaining(['INVALID_ACCOUNTING_LINE', 'PRICE_RECONCILIATION_HISTORY_CHANGED']),
+    });
+    expect(JSON.stringify(result)).not.toContain('private-incomplete-line');
+  });
+
+  it('preserves denial by the history reader', async () => {
+    const denial = new Error('ECONOMIC_CONTEXT_UNAVAILABLE');
+    readHistory.mockRejectedValueOnce(denial);
+    await expect(readEnterpriseFieldTestValue(ctx, 'assessment')).rejects.toBe(denial);
+  });
 });
