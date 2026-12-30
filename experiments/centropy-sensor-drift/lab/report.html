@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
+<title>Centropy · Detecting silent drift</title>
+<style>
+:root{--ink:#162f2b;--quiet:#536963;--paper:#f7f7f1;--rule:#cbd4c9;--mint:#d7ebdb;--pine:#075f4c;--yellow:#f8df90;--rust:#9c3b1e;--plain:#fffefa}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);font-family:Arial,Helvetica,sans-serif;color:var(--ink);font-size:16px;line-height:1.5}
+main,header,footer{max-width:1168px;margin:auto;padding:0 40px}h1,h2,h3,p,ul{margin:0}h1,h2,.serif{font-family:Georgia,'Times New Roman',serif;font-weight:400;letter-spacing:-.04em}
+h1{font-size:clamp(40px,5vw,68px);line-height:1.05;max-width:780px;text-wrap:balance}h2{font-size:clamp(32px,3.6vw,46px);line-height:1.1;margin:12px 0 15px}
+h3{font-size:19px;letter-spacing:-.02em;line-height:1.3}p{max-width:75ch}.small{font-size:14px;color:var(--quiet)}.k,.ref,th,.stamp,.chip{font:600 11px/1.5 'Courier New',monospace;letter-spacing:.08em;text-transform:uppercase}
+a{color:inherit;text-underline-offset:4px}.k{color:var(--pine)}header,.brand,nav,.row,.tools,.selects,.flow,footer{display:flex;align-items:center;gap:20px;flex-wrap:wrap}
+header,footer{justify-content:space-between}header{padding-top:23px;padding-bottom:22px}.brand{gap:11px;font-size:23px;letter-spacing:-.06em;font-weight:bold}nav{font-size:14px;gap:24px}nav a{text-decoration:none}nav a:hover{text-decoration:underline}
+section{border-top:1px solid var(--rule);padding:48px 0;scroll-margin-top:10px}
+#decision{border-top:2px solid var(--ink);padding-top:35px}.stamp{color:var(--pine);border:1px solid var(--pine);padding:5px 9px}
+.row{justify-content:space-between}.hero{display:grid;grid-template-columns:2.4fr 1fr;gap:36px;align-items:end;margin:18px 0 26px}
+.hero aside{padding:5px 0 5px 25px;border-left:2px solid var(--rule)}.hero aside b{font-size:42px;color:var(--pine);line-height:1.25;letter-spacing:-.05em}
+.hero p{font-size:17px;color:var(--quiet);margin-top:18px;max-width:61ch}.hero aside p{font-size:14px;margin-top:4px}
+button,summary,input{cursor:pointer}button{font:inherit;color:inherit;background:none;border:1px solid var(--rule);border-radius:6px;padding:10px 16px;min-height:44px}button:hover{border-color:var(--pine)}
+button[aria-pressed=true]{background:var(--ink);color:white;border-color:var(--ink)}.ref{padding:1px 5px;font-size:12px;border:1px solid var(--rule);min-height:25px;color:var(--pine);border-radius:3px}
+.selects{gap:6px;margin:10px 0 22px;font-size:14px}.selects button{flex:1}.box{border:1px solid var(--rule);border-radius:10px;background:var(--plain);padding:26px 30px}
+.panel{display:grid;grid-template-columns:1.7fr 1fr;gap:36px;align-items:center}.receipt{background:var(--mint);border-radius:6px;padding:22px;min-height:220px;display:grid;align-content:center;gap:8px}
+#outcome{font-size:31px;line-height:1.04}.cash{font-variant-numeric:tabular-nums;letter-spacing:-.04em;font-size:34px;line-height:1.2}
+#arithmetic{font:13px/1.6 monospace}#summary{font-size:14px}.axis{position:relative;height:143px;margin:24px 10px 4px 4px}
+.tick{position:absolute;top:0;bottom:23px;border-left:1px solid var(--rule)}.tick span{position:absolute;top:100%;transform:translateX(-50%);font-size:12px}
+.tick.due{border-left:2px dashed var(--rust);z-index:0;color:var(--rust)}.tick.due strong{position:absolute;bottom:101%;white-space:nowrap;transform:translateX(-50%);font-size:12px}
+.segment{position:absolute;height:28px;border-radius:3px;display:grid;align-content:center;text-align:center;color:var(--ink);font-size:12px;white-space:nowrap}
+.van{color:#fff;background:var(--pine)}.prep{background:var(--yellow)}.gate{background:#dde3df}.muted{opacity:.42}.van.muted{color:var(--ink);background:#cbded5;opacity:1}
+.legend{display:flex;flex-wrap:wrap;gap:15px;align-items:center;font-size:12px}.legend i{height:10px;width:10px;display:inline-block;border-radius:2px;margin-right:5px}
+.foot{border-top:1px solid var(--rule);margin-top:22px;padding-top:16px;font-size:14px;line-height:1.65;color:var(--quiet)}.foot .ref{margin:0 2px}
+.split{display:grid;grid-template-columns:1fr 1fr;gap:44px}.split p{margin:10px 0 14px}.meter{display:grid;grid-template-columns:135px 1fr 64px;align-items:center;gap:12px;margin-top:15px;font-size:14px}
+.meter b{text-align:right;font-variant-numeric:tabular-nums}.track{background:#e6e9e2}.track div{height:12px;background:#829a90}.meter:first-child .track div{background:var(--pine)}
+label{display:flex;align-items:center;justify-content:space-between;gap:16px;font-weight:600;font-size:14px}output{font-variant-numeric:tabular-nums}
+input[type=range]{accent-color:var(--pine);width:100%;margin:8px auto 16px}#testResult{background:var(--mint);padding:12px 16px;font-size:15px;border-radius:4px}
+.flow{gap:7px;margin-top:18px}.flow button{font-size:14px}.change{margin-top:20px;border-left:3px solid var(--pine);padding-left:17px}
+.change div{margin:4px 0}.change .cash{font-size:32px}.list{padding:0;list-style:none;margin:0}.list li{display:flex;justify-content:space-between;gap:20px;font-size:14px;border-bottom:1px solid var(--rule);padding:11px 0}.list b{text-align:right}
+.tableWrap{overflow-x:auto;margin:22px 0 16px}table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}th,td{white-space:nowrap;text-align:right;padding:9px 12px;border-bottom:1px solid var(--rule)}th{text-wrap:wrap;color:var(--quiet)}
+th:first-child,td:first-child{text-align:left;padding-left:0}td:last-child,th:last-child{background:var(--mint)}tfoot{font-weight:bold;border-top:2px solid var(--ink)}
+.loss{color:var(--rust);font-weight:bold}details{border-bottom:1px solid var(--rule);padding:12px 0}summary{font-weight:600}details p{margin:14px 0}
+pre{font:13px/1.5 monospace;white-space:pre-wrap;overflow-wrap:anywhere;background:#ebeee7;padding:15px;border-radius:4px}footer{padding-bottom:40px;padding-top:18px;font-size:13px;color:var(--quiet)}
+dialog{background:var(--plain);border:1px solid var(--rule);border-radius:10px;color:inherit;width:min(680px,94vw);max-height:84vh}dialog::backdrop{background:#10292077}dialog .row{position:sticky;top:-16px;background:var(--plain);padding:10px}
+@media(max-width:820px){main,header,footer{padding-left:22px;padding-right:22px}.panel,.split,.hero{grid-template-columns:1fr;gap:24px}.hero aside{padding:0;border-left:none}.hero aside b{font-size:32px}.receipt{min-height:0}.box{padding:21px}.selects{display:grid;grid-template-columns:1fr 1fr}.hero p{font-size:16px}.axis{margin-top:30px}section{padding:32px 0}}
+@media(max-width:500px){main,header,footer{padding-left:15px;padding-right:15px}nav{gap:12px;font-size:13px}.stamp,.k{font-size:10px}header{gap:12px;padding:14px 15px}.row{gap:10px}.meter{grid-template-columns:120px 1fr 57px;gap:6px;font-size:13px}.box{padding:15px}.selects button{padding:6px;font-size:13px}.legend{gap:6px}.segment{font-size:11px}.receipt{padding:16px}.split{gap:26px}}
+@media print{section{break-inside:avoid}nav,.ref,input{display:none}body{font-size:12px}*{print-color-adjust:exact}main{padding:0}}
+#monitor{border-top:2px solid var(--ink);padding-top:33px}#monitor h1{font-size:clamp(36px,4.35vw,60px)}.matrices{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0}.matrices canvas{width:100%;display:block}.receipt .cash{font-size:28px}#recommended{font-size:31px;line-height:1.1}#interpretation{font-size:15px}
+select{font:inherit;border:1px solid var(--rule);background:var(--paper);color:var(--ink);padding:10px;max-width:100%;border-radius:4px}#monitor label{flex-wrap:wrap;gap:6px}#liveCases{flex-wrap:wrap}#liveCases button{padding:8px}#monitor .change{min-height:150px}
+@media(max-width:550px){#monitor .row{gap:8px}#monitor .box{padding:14px}.panel>*{min-width:0}#liveCases{display:grid;grid-template-columns:1fr 1fr}.receipt .cash{font-size:25px}}
+</style></head>
+<body>
+<header>
+<div class="brand"><svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><path fill="#075f4c" d="M31 2H11L1 12v9l10 9h20v-7H14l-5-5v-4l5-5h17Z"/><path fill="#c0742a" d="M15 13h16v6H15z"/></svg>Centropy</div>
+<nav><a href="#monitor">Drift audit</a><a href="#decision">Dispatch</a><a href="#cost">Economics</a><a href="#work">Work record</a><a href="#bench">Comparison</a><a href="#sources">Sources</a></nav>
+</header>
+<main>
+<section id="monitor">
+<div class="row"><span class="k">Independent measurement audit · 10 synthetic scenarios</span><span class="stamp">Local development only</span></div>
+<div class="hero">
+<div><h1>Two sensors caught<br>the clock drifting.</h1>
+<p>The controller still claimed 100% accuracy. An optical switch and a load cell agreed on 128 wrong readings in 512 recent trials. Where those errors occurred changed whether buying the next reading was worth it.</p></div>
+<aside><div class="k">Mean change per decision</div><b>+$5.53</b><p>$67.35 versus $61.82 across ten equally weighted scenarios. Each monitored decision includes a 10¢ audit fee.</p></aside>
+</div>
+<div class="box">
+<div class="row"><div class="k">Same declared accuracy · Select the evidence</div><label for="scenario">Replay <select id="scenario"></select></label></div>
+<div class="panel" style="margin-top:18px">
+<div><h3 id="reading"></h3>
+<div class="matrices"><div><div class="small">Previous 512</div><canvas width="384" height="192" id="prior" aria-label="Historical trial results"></canvas></div>
+<div><div class="small">Recent 512</div><canvas width="384" height="192" id="current" aria-label="Recent trial results"></canvas></div></div>
+<div class="legend"><span><i style="background:#bed9cb"></i>Matched</span><span><i style="background:#ac391d"></i>False early</span><span><i style="background:#65459a"></i>False late</span></div>
+<p class="small" id="err" style="margin:9px 0"></p>
+<button class="ref" data-ref="sample">Three readings</button> <button class="ref" data-ref="bounds">Error bounds</button> <button class="ref" data-ref="decisionMap">Action prices</button>
+</div><div class="receipt" aria-live="polite">
+<div id="alarm" class="k"></div><div id="recommended" class="serif"></div><div id="interpretation"></div>
+<div class="row"><div><div class="k">Previous</div><b class="cash" id="was"></b></div><div><div class="k">Monitored</div><b class="cash" id="now"></b></div></div>
+</div></div>
+<div class="foot">Each square represents an earlier cycle. The controller reported minutes, the optical switch recorded seconds and the load cell recorded milliseconds. The comparison uses native records on separately specified clocks. The example source is the first disagreement, or a matched cycle when there were none. Prices show expected net under separate forward test conditions.</div>
+</div>
+<div class="split" style="margin:35px 0 20px">
+<div><div class="k">After a clean history</div><h2>Can the feeder really clear by minute 4?</h2><p>After a restart, the van intent is durable. A mechanical latch keeps the previous lot in place for at least nine minutes. A separate event can rule out the reported release before the provider receives a write.</p></div>
+<div><div id="liveCases" class="selects"><button data-test="block" aria-pressed="true">Blocked</button><button data-test="admit" aria-pressed="false">Clear</button><button data-test="missing" aria-pressed="false">Missing</button><button data-test="blind_spot" aria-pressed="false">Blind spot</button></div>
+<div class="change" aria-live="polite"><h3 id="liveHeading"></h3><p id="liveWhy"></p><div class="k" id="liveNet"></div></div>
+<button class="ref" data-ref="cross">Physical check</button> <button class="ref" data-ref="liveLog">Work events</button></div></div>
+<details open><summary>Ten forward replays · Net USD after costs</summary>
+<div class="tableWrap"><table><thead><tr><th>Evidence</th><th>Previous</th><th>Audit ignored</th><th>Pooled rule</th><th>Fitted model</th><th>Local now</th><th>Candidate</th></tr></thead><tbody id="auditBody"></tbody><tfoot id="auditMean"></tfoot></table></div>
+<p class="small">The previous executable trusts the instrument. The ablation pays the audit fee but ignores the findings. The rule pools both types of error. The fitted stump uses a separate rate for each state. The candidate also checks for a changing error pattern and prices uncertainty. Immediate local work avoids the audit fee.</p>
+</details>
+<details><summary>How strong is the evidence?</summary><p>The monitor compares the two windows separately for each true state and tests for concentrations of errors over the last eight and the last half of the recent observations. It suspends an unstable instrument. Otherwise it evaluates both error rates together under the contract. A separate test can certify the original policy when the rectangular bounds alone are too conservative.</p>
+<p>The error allowance is at most 4.9% for one fixed audit of one instrument under the stated independence and stationarity assumptions. This is a development demonstration with simulated clocks and costs. No live sensor accuracy, signed service or business profit has been established.</p></details>
+</section>
+<section id="decision">
+<div class="row"><span class="k">01 / Dispatch decision · Two synthetic binderies</span><span class="stamp">Local development only</span></div>
+<div class="hero">
+<div><h2>Original decision with a trusted clock</h2><p>Both binderies start with the same evidence. The planner chooses the bay clock before either reading exists. A minute 4 release justifies the van. A minute 16 release makes local work the better choice.</p></div>
+<aside><div class="k">Expected gain per decision</div><b>+$25.18</b><p>$85.16 with the check versus $59.98 for taking local work immediately. The simple rule and single model tie the planner here.</p></aside>
+</div>
+<div class="box">
+<div class="k">Replay the reply · One shared commitment</div>
+<div class="selects" id="forks"><button data-state="early" aria-pressed="true">Feeder free at 4</button><button data-state="blocked" aria-pressed="false">Feeder free at 16</button><button data-state="silent" aria-pressed="false">No reply</button><button data-state="late" aria-pressed="false">Reply at minute 6</button></div>
+<div class="panel"><div><h3 id="physical">Delivery is possible by minute 27</h3><div id="axis" class="axis" aria-hidden="true"></div>
+<div class="legend"><span><i class="gate"></i>Await inputs</span><span><i class="prep"></i>Pack · 4 min</span><span><i class="van"></i>Transit · 18 min</span></div>
+<p class="small" style="margin-top:12px">The two rows show the direct route for the early and blocked feeder. Labels are ready by minute 5. Faded rows show the alternative physical state.</p>
+</div><div class="receipt" aria-live="polite"><div class="k" id="timing"></div><div class="serif" id="outcome"></div><div id="summary"></div><b class="cash" id="pay"></b><div id="arithmetic"></div></div></div>
+<div class="foot">The customer pays $260 only by minute 30. Transit and packing leave 8 minutes for both inputs. The carrier must be booked by minute 5. Paying $4 at minute 0 extends the local option from minute 1 to minute 5.
+<button class="ref" data-ref="C1">C1</button><button class="ref" data-ref="G1">G1</button><button class="ref" data-ref="S1">S1</button><button class="ref" data-ref="R1">R1</button><button class="ref" data-ref="F1">F1</button>
+<button class="ref" data-ref="plan">Original plan</button></div>
+</div></section>
+<section id="cost"><div class="split">
+<div><div class="k">02 / Expected net · USD</div><h2>Why protect the fallback?</h2><p>Giving up the local option wipes out the value of asking. A late or missing reply still costs time and requires help.</p><div id="bars"></div>
+<p class="small">A second calculation enumerated all feasible policies in this one-reading test. The best passive wait lasts one minute. <button class="ref" data-ref="frontier">All prices</button></p></div>
+<div><div class="k">Sensitivity · Balanced pair</div><h2>When does asking pay?</h2><p>Change the assumed accuracy and chance of receiving a timely reply. The saved results use 100% accuracy and an 80% response rate.</p>
+<label for="accuracy">Symmetric reading accuracy <output id="ao"></output></label><input type="range" id="accuracy" min="50" max="100" value="100">
+<label for="response">On-time reply rate <output id="ro"></output></label><input type="range" id="response" min="0" max="100" value="80">
+<div id="testResult" aria-live="polite"></div><p class="small">The $6 read, $4 displacement and $1 per minute delay apply. A missed answer adds $2 for failure and $5 for rescue. Each decision call costs 2¢. <button class="ref" data-ref="T1">T1</button> <button class="ref" data-ref="I1">I1</button></p></div>
+</div></section>
+<section id="work">
+<div class="k">03 / Work W · Separate correction stress test</div><h2>The receiving record changed the next booking.</h2>
+<div class="split"><div>
+<p>A carrier write succeeded but the reply was lost. A separate provider read matched one effect. A posted credit alone established neither cash nor profit.</p>
+<div class="flow" id="revisions"><button data-rev="0" aria-pressed="false">Initial scan</button><button data-rev="1" aria-pressed="true">Corrected scan</button></div>
+<div class="change" aria-live="polite"><div id="revText"></div><b class="cash" id="revNet"></b><div id="revAction"></div></div><p class="small">Modeled net includes the service bill and decision costs. The controller reserves the next slot only at $120 or more. <button class="ref" data-ref="scans">Receipts</button> <button class="ref" data-ref="follow">Next decision</button></p></div>
+<div><ul class="list"><li><span>Revoked before dispatch</span><b>0 provider writes</b></li><li><span>Concurrent reservations</span><b>1 of 2 acquired</b></li><li><span>Restart after lost reply</span><b>$113.04 preserved</b></li><li><span>Duplicate provider observations</span><b>Parent held open</b></li><li><span>Operator A refused</span><b>Operator B · $5 extra</b></li><li><span>Correction at minute 40</span><b>Other Work unchanged</b></li></ul><p class="small">All actions ran in local simulation. <button class="ref" data-ref="events">Event record</button></p></div></div>
+</section>
+<section id="bench"><div class="k">04 / Open development comparison · USD per decision</div><h2>Where the methods differ</h2>
+<p>All five arms faced the same offers, tariff, information limits and one-reading cap. The candidate ties the strongest alternative in every scenario. In the two competing-sensor cases, a different comparator falls behind each time. No private evaluation has run.</p>
+<div class="tableWrap"><table><thead><tr><th scope="col">Scenario</th><th scope="col">Local v0</th><th scope="col">Simple rule</th><th scope="col">Single model</th><th scope="col">No reading</th><th scope="col">Candidate</th></tr></thead><tbody id="body"></tbody><tfoot id="means"></tfoot></table></div>
+<p class="small">Equal scenario weights are a development convention. Each cell is a probability-weighted result rounded for display. The fitted model is one regression stump. The supplied environment contained no original Centropy checkout or language-model weights.</p>
+<details><summary>Two ways to pick the wrong question</summary><p>In the expensive-signal case the regression stump favors a reading that predicts payouts well but costs $35. It declines to read. The candidate checks a cheaper gate and gains $6.388 in expectation. In the cheap-signal case the simple rule examines the cheaper useful sensor first and declines it. Evaluating both finds $23.66 more value. In that same case the candidate can still lose $113.04 when another gate blocks dispatch.</p></details>
+<details><summary>A route assembled from two separate offers</summary><p>The direct trip arrives at minutes 33–37. Combining the available five-minute legs through the crossdock delivers at minutes 25–29. The two quotes clear the sellers’ floors by $7 and $4. Capacity, qualification, a missed cutoff, withdrawn consent or a price below a floor can block this plan. <button class="ref" data-ref="route">Rate cards</button></p></details>
+<details><summary>Why declared accuracy alone was insufficient</summary><p>An apparently valid clock can drift without changing its record. On the balanced pair with symmetric error and 80% replies, asking needs accuracy above 3,941/5,200. A fall to 75% takes the expected value of the old policy to $59.16, below $59.98. The planner rejects that reading if the degradation is recorded. An independent timestamp or calibrated reference is needed to detect silent drift.</p></details>
+</section>
+<section id="sources"><div class="k">05 / Evidence boundaries</div><h2>Follow the original records</h2>
+<div class="split"><div><h3>What the trainee missed</h3><p>The synthetic lead changed from local work to dispatch after seeing the bay clock. The trainee had only the pending queue entry at decision time. A belt encoder corroborated the reading. The screen copy adds no independent vote. The controller could veto the change.</p>
+<button class="ref" data-ref="H4">H4</button> <button class="ref" data-ref="H6">H6</button> <button class="ref" data-ref="H7">H7</button> <button class="ref" data-ref="H8">H8</button> <button class="ref" data-ref="audit">Replay</button></div>
+<div><h3>What the queue missed</h3><p>For J8 a dock event and invoice exist outside the visible queue. The date on a paper file is ambiguous, and the waiver records disagree. Seek a permitted original and controller confirmation before drawing conclusions.</p>
+<button class="ref" data-ref="H13">H13</button> <button class="ref" data-ref="H14">H14</button> <button class="ref" data-ref="H15">H15</button> <button class="ref" data-ref="H16">H16</button> <button class="ref" data-ref="H17">H17</button> <button class="ref" data-ref="H18">H18</button></div></div>
+<div class="foot">The records and costs are synthetic. No interviews, live customer data, provider integrations, independent field verification, attributable profit or cash are claimed. The downloadable bundle includes exact amounts, losses, assumptions, the redacted trace and instructions for clean restoration.</div>
+</section>
+</main><footer><span>Centropy · Local reference implementation</span><span id="n"></span></footer>
+<dialog id="source"><div class="row"><h3 id="sourceName"></h3><button id="dismiss" aria-label="Close record">Close</button></div><pre id="raw"></pre></dialog>
+<script>
+const d=/*DATA*/;
+const el=id=>document.getElementById(id),money=n=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(n/100);
+const cents=x=>{let [a,b]=String(x).split('/');return Number(a)/Number(b||1)};
+const put=(id,t)=>el(id).textContent=t;
+const selected=(id,b)=>el(id).querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',String(b===x)));
+const price=d.scores.pair.frontier;
+const kin=k=>d.events.filter(e=>e.kind===k).map(e=>e.data);
+const lookup={plan:d.replay.before,frontier:price,scans:kin("accepted performance"),follow:kin("next decision"),events:d.events,audit:d.audit,route:d.relay};
+for(const r of [...d.records,...d.history])lookup[r.id]=r;
+for(const b of document.querySelectorAll('[data-ref]'))b.onclick=()=>{
+ put('sourceName',b.textContent);put('raw',JSON.stringify(lookup[b.dataset.ref],null,2));el('source').showModal()};
+el('dismiss').onclick=()=>el('source').close();
+function plot(s){
+ const x=d.replay.branches[s].after;const early=s==='early',blocked=s==='blocked';
+ put('timing','Minute '+x.time+' / '+(s==='late'?'Reply ignored':s==='silent'?'Timed out':'Verified reading'));
+ put('outcome',x.action==='direct'?'Book the van':'Take local work');
+ put('summary',early?'The feeder clears in time even if labels take five minutes.':blocked?'The van would arrive eight minutes late. Use the protected local slot.':s==='late'?'The minute 6 reply says 4. The local job was already accepted at minute 5.':'The option is still valid at the original booking deadline.');
+ put('arithmetic',early?'$260 − $100 − $13.04':blocked?'$60 − $13.04':'$60 − $22.04');
+ put('pay',money(cents(x.net[0]))+' net');put('physical',early?'Delivery by minute 27':blocked?'Earliest delivery at minute 38':'No verified release by minute 5');
+ let axis=el('axis');axis.replaceChildren();
+ for(const i of [0,10,20,30,40]){let a=document.createElement('div');a.className='tick'+(i===30?' due':'');a.style.left=i*2.5+'%';a.innerHTML='<span>'+i+'</span>'+(i===30?'<strong>Due</strong>':'');axis.append(a)}
+ for(const [y,m] of [[0,5],[1,16]])for(const [start,width,kind,label] of [[0,m,'gate',''],[m,4,'prep',''],[m+4,18,'van','Arrival '+(m+22)]]){
+  let a=document.createElement('div');a.className='segment '+kind+((early&&y===1)||(blocked&&y===0)?' muted':'');a.style.cssText='top:'+(17+y*49)+'px;left:'+start*2.5+'%;width:'+width*2.5+'%';a.textContent=label;axis.append(a)}
+}
+for(const b of el('forks').children)b.onclick=()=>{selected('forks',b);plot(b.dataset.state)};plot('early');
+for(const [name,value] of [['Check + hold',price['bay clock, hold 1']],['Take local now',price['wait 0, hold 0']],['Check only',price['bay clock, hold 0']],['Wait 1 minute',price['wait 1, hold 0']],['Book van now',d.replay.before.now.alternatives.direct[0]]]){
+ let a=document.createElement('div');a.className='meter';a.innerHTML='<span>'+name+'</span><div class="track"><div style="width:'+cents(value)/90+'%"></div></div><b>'+money(cents(value))+'</b>';el('bars').append(a)}
+function sensitivity(){
+ const r=+el('accuracy').value,q=+el('response').value;
+ put('ao',r+'%');put('ro',q+'%');
+ const ask=(q*(Math.max(6000,130*r-2000)-1304)+(100-q)*3796)/100;
+ put('testResult',(ask>5998?'Hold and ask. ':'Take local work now. ')+'Checking returns '+money(ask)+' versus $59.98.');
+ el('testResult').style.background=ask>5998?'var(--mint)':'var(--yellow)';
+}
+el('accuracy').oninput=el('response').oninput=sensitivity;sensitivity();
+function revision(i){
+ const scan=lookup.scans[i],assessment=kin("assessment")[i],decision=lookup.follow[i];
+ put('revText','Arrival at minute '+scan.arrival+' · '+money(assessment.earned)+' earned');
+ put('revNet',money(assessment.modeled_net)+' modeled net');
+ put('revAction',decision.action==='reserve'?'Reserve tomorrow’s slot.':'Withdraw the claim and release tomorrow’s slot.');
+}
+for(const b of el('revisions').children)b.onclick=()=>{selected('revisions',b);revision(+b.dataset.rev)};revision(1);
+const names={pair:'Original pair',transfer:'Studio transfer',switch:'Label gate',joint:'Two bottlenecks',exchange:'Expensive signal',mirror:'Cheap signal',thin:'Small margin',forecast_late:'Late forecast',costly:'High fee',broken:'Impossible deadline',stop:'Stop',relay:'Two-leg route',selective:'Selective replies',noisy:'80% accuracy',degraded:'75% accuracy'};
+const arms=['v0','rule','stump','no_read','candidate'];
+function row(name,scores){let r=document.createElement('tr'),h=document.createElement('td');h.textContent=name;r.append(h);for(const arm of arms){let c=document.createElement('td');const v=cents(scores[arm]);c.textContent=money(v);if(v<0)c.className='loss';r.append(c)}return r}
+for(const [k,label] of Object.entries(names))el('body').append(row(label,d.scores[k].scores));
+el('means').append(row('Mean',d.means));put('n',(d.count+1416)+' outcomes · 25 development scenarios');
+const testNames={balanced:'Symmetric errors',optimistic:'False early only',pessimistic:'False late only',cluster:'Sudden shift',ramp:'Gradual drift',small:'Mild drift',near:'Borderline value',mix:'Job mix changed',clean:'Healthy reference',transfer:'Studio transfer'};
+const why={
+balanced:'The measured 75% accuracy falls below the economic threshold. Decline the check and keep local work.',
+optimistic:'The false early readings send a van to a blocked job. The avoided loss outweighs the audit fee.',
+pessimistic:'The same 75% accuracy now misses opportunities. A favorable reading is still worth acting on.',
+cluster:'Eight failures in the last eight blocked trials make the long-run average unsafe to use.',
+ramp:'Errors grew across eight cohorts. The last half of the window caught a shift that the last eight alone missed.',
+small:'The error rate rose, yet the remaining benefit still covers all costs.',
+near:'The joint cost test supports at least one cent more than the monitored local option under its assumptions.',
+mix:'More blocked jobs changed the workload. Accuracy stayed stable within each state.',
+clean:'The audit found no discrepancy. Monitoring cost ten cents here without changing the decision.',
+transfer:'Independent loopback and output records challenge the licence log. Keep the alternative.'};
+const labels=['previous','ablation','pooled','stump','local','candidate'];
+function auditRow(title,scores){
+ let line=document.createElement('tr'); for(const x of [title,...labels.map(k=>money(cents(scores[k])))]){
+  let cell=document.createElement('td');cell.textContent=x;line.append(cell)}
+ return line;
+}
+for(const [k,name] of Object.entries(testNames)){
+ el('scenario').append(new Option(name,k));el('auditBody').append(auditRow(name,d.auditCases[k].scores));
+}
+el('auditMean').append(auditRow('Mean',d.auditMeans));
+function updateAudit(){
+ const k=el('scenario').value,c=d.auditCases[k],m=c.audit;
+ const errors=new Map(m.errors.map(x=>[Number(x[0].split('/')[1]),x[2]<x[3]?1:2]));
+ let types=[0,0,0];
+ for(const side of ['prior','current']){
+  const dest=el(side),ctx=dest.getContext('2d');ctx.clearRect(0,0,384,192);
+  for(let i=0;i<512;i++){
+   const type=errors.get(i+(side==='prior'?0:512))||0;
+   if(side==='current')types[type]++;
+   ctx.fillStyle=['#bed9cb','#ac391d','#65459a'][type];ctx.fillRect(i%32*12,Math.floor(i/32)*12,10,10);
+  }
+ }
+ put('reading',c.key+' · '+(types[0]*100/512).toFixed(1)+'% measured accuracy');
+ put('err',types[1]+' false early · '+types[2]+' false late · '+types[0]+' correct in the recent window');
+ put('alarm',m.status+' / '+c.key);put('recommended',c.ask?'Hold and ask':'Take local work');
+ put('interpretation',why[k]);put('was',money(cents(c.scores.previous)));put('now',money(cents(c.scores.candidate)));
+ lookup.sample=c.sample;lookup.bounds=m.classes;lookup.decisionMap=c.maps;
+}
+el('scenario').onchange=updateAudit;updateAudit();
+function updateLive(k){
+ let view=d.live[k],row=view.events.find(e=>e.kind==='physical cross-check').data;
+ const explain={block:'The latch engaged at minute 2. Release before minute 11 is impossible. Both the reading of 4 and the cutoff of 8 fail.',admit:'The latch engaged at −5, allowing release at 4. The separate receipt confirms arrival at 27.',missing:'There is no qualified latch record. The registered guard prevents sending and preserves the local job.',blind_spot:'All evidence before dispatch matches the successful case. The latch permits release but cannot prove it. The recipient records arrival at 38.'};
+ put('liveHeading',view.writes?'The van was booked':'Intent withdrawn');put('liveWhy',explain[k]);
+ put('liveNet',view.writes+' provider write'+(view.writes===1?'':'s')+' · '+money(view.net)+' modeled net');
+ lookup.cross=row;lookup.liveLog=view.events;
+}
+for(const b of el('liveCases').children)b.onclick=()=>{selected('liveCases',b);updateLive(b.dataset.test)};updateLive('block');
+</script>
+</body></html>
