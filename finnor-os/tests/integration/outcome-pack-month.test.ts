@@ -21,6 +21,7 @@ import {
   fulfillRequest,
   removeDependency,
   type PeMutationContext,
+  type PrivateEquityOperationalQueryResult,
 } from "@finnor/private-equity";
 import { configureAgentProfile } from "../../packages/orchestration/src/workforce-runtime";
 import { createDefaultPluginRegistry } from "../../packages/orchestration/src/plugin-registry";
@@ -32,7 +33,7 @@ import { scheduleDueWake } from "../../apps/worker/src/scheduler";
 const directory = process.env.FINNOR_MONTH_EVIDENCE;
 const probe = process.env.FINNOR_MONTH_PROBE === "1";
 const dayMs = Number(process.env.FINNOR_MONTH_DAY_MS ?? 8_000);
-if (!Number.isInteger(dayMs) || dayMs < 6000 || dayMs > 12_000) throw Error("Invalid accelerated day");
+if (directory && (!Number.isInteger(dayMs) || dayMs < 6000 || dayMs > 12_000)) throw Error("Invalid accelerated day");
 const size = 17;
 const slots = 3;
 const days = probe ? 3 : 30;
@@ -250,7 +251,7 @@ function planningProvider(cases: Case[]) {
 it.skipIf(!directory)(
   "accounts for every accepted obligation over a compressed month",
   async () => {
-    const url = process.env.ADMIN_DATABASE_URL ?? process.env.DATABASE_URL;
+    const url = process.env.DATABASE_URL;
     assertDisposableDatabaseTarget(url, "Outcome Pack month");
     const admin = new pg.Client({ connectionString: url });
     const cases = Array.from({ length: days * 2 }, (_, i) => entry(i));
@@ -262,7 +263,8 @@ it.skipIf(!directory)(
     await mkdir(directory!, { recursive: true });
     await save("schedule", JSON.parse(schedule));
     await admin.connect();
-    const original = process.env.DATABASE_URL;
+    const original = url;
+    const previousProvider = process.env.LLM_PROVIDER_PLANNING_TEXT;
     let abort = new AbortController();
     let runner: Promise<void> | undefined;
     try {
@@ -455,11 +457,11 @@ it.skipIf(!directory)(
             params[3],
           ])
         ).rows;
-        const result = await executePrivateEquityOperationalQuery(
+        const result = (await executePrivateEquityOperationalQuery(
           c.tenant,
           { intent: c.intent, dealId: c.deal },
           { userId: c.reviewer, employeeId: c.reviewer },
-        );
+        )) as PrivateEquityOperationalQueryResult;
         const {
           rows: [facts],
         } = await admin.query(
@@ -538,6 +540,8 @@ it.skipIf(!directory)(
       ).rows;
       const verified = rows.filter((r) => r.verified),
         times = verified.map((r) => +r.facts.completed_at - r.eligibleAt!).sort((a, b) => a - b);
+      const countsByCondition: Record<string, number> = {};
+      for (const row of rows) countsByCondition[row.condition] = (countsByCondition[row.condition] ?? 0) + 1;
       const summary = {
         revision,
         digest,
@@ -576,9 +580,7 @@ it.skipIf(!directory)(
         falseTerminal: rows.filter((r) => !r.verified && [r.facts?.work, r.facts?.pack].includes("completed")).length,
         eligibleWaitP95Ms: times[Math.ceil(times.length * 0.95) - 1] ?? null,
         suspensions: rows.filter((r) => r.actorStatus === "suspended").length,
-        countsByCondition: Object.fromEntries(
-          [...new Set(rows.map((r) => r.condition))].map((k) => [k, rows.filter((r) => r.condition === k).length]),
-        ),
+        countsByCondition,
         humanAttentionHours: null,
         verifiedPerAttentionHour: null,
         computeDollarsPerVerified: null,
@@ -605,7 +607,9 @@ it.skipIf(!directory)(
       abort.abort();
       await runner?.catch(() => {});
       await closePool();
-      if (original) process.env.DATABASE_URL = original;
+      process.env.DATABASE_URL = original;
+      if (previousProvider === undefined) delete process.env.LLM_PROVIDER_PLANNING_TEXT;
+      else process.env.LLM_PROVIDER_PLANNING_TEXT = previousProvider;
       await admin.end();
     }
   },

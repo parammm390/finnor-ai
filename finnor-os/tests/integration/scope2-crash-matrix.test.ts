@@ -303,6 +303,32 @@ describe.skipIf(!available)("Scope-2 real process-kill crash/redeploy matrix", (
     expect(afterRecovery).toHaveLength(1);
   });
 
+  // Keep the fixed corpus. An explicit seed adds independently killed
+  // invocations sharing one recovery sweep and two competing reapers.
+  const seedValue = process.env.FINNOR_MONTH_CRASH_SEED;
+  if (seedValue) it("reconstructs randomly interrupted concurrent operations without crossing identities", async () => {
+    const samples = Array.from({length: 3}, (_, index) => {
+      const label = randomUUID();
+      const possibleEgress = parseInt(hash(seedValue + "/" + index).slice(0,2),16) % 2 === 1;
+      return { label, mode: possibleEgress ? "provider-possible-egress" : "provider-prepared", possibleEgress };
+    });
+    console.log("Random provider cuts", JSON.stringify(samples.map(s=>s.mode)));
+    for (const sample of samples) await runKilled(sample.mode, [sample.label], 90_000);
+    const deadline = new Date(Date.now() + 60_000);
+    await Promise.all([0,1].map(()=>recoverStaleProviderOperations(SEED_TENANT_ID,{staleBefore:deadline})));
+    for (const {label,possibleEgress} of samples) {
+      const {operation,attempt,invocation} = await findCrashOperation(label);
+      expect(operation.executionState).toBe(possibleEgress ? "reconciliation_required" : "known_failed");
+      expect(invocation?.outcome).toBe(possibleEgress ? "unknown_outcome" : "definite_pre_dispatch_failure");
+      const invocations = await withTenant(SEED_TENANT_ID, db => db.select().from(providerInvocations)
+        .where(eq(providerInvocations.providerOperationAttemptId,attempt.id)));
+      expect(invocations).toHaveLength(1);
+      const open = await withTenant(SEED_TENANT_ID, db => db.select().from(reconciliationCases).where(and(
+        eq(reconciliationCases.relatedExternalOperationId,operation.id),eq(reconciliationCases.status,"open"))));
+      expect(open).toHaveLength(possibleEgress ? 1 : 0);
+    }
+  }, 320_000);
+
   it("classifies a prepared invocation as proven pre-egress and permits only a new runtime attempt", async () => {
     const label = randomUUID();
     await runKilled("provider-prepared", [label]);
