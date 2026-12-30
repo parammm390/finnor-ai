@@ -86,6 +86,9 @@ export function priceLeakageComparisonClaim(input: Omit<FieldTestReconciliationI
 // Only a distinct readback can prove an entire effect. A terminal label
 // cannot erase a partial ratio, even with a matching financial posting.
 export function distinctDestinationOutcomes(r: FieldTestReconciliationInput) {
+  // There is no eligible receipt without an observed outcome. An incomplete
+  // source ledger also prevents ruling out reuse of a posting as a receipt.
+  if (!r.executionOutcomes.length || !Array.isArray(r.accountingLines)) return new Set<string>();
   const m = r.mandate, pilot = m.priceLeakagePilot, close = r.priceLeakage?.close;
   // Evidence of the plan, a signed grant or a journal posting cannot
   // double as destination performance. Count both sides of any collision.
