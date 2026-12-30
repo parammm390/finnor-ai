@@ -174,6 +174,11 @@ try {
     onDeadline: at => { armed = at?.getTime() ?? 0; }}),0);
   assert.equal(armed,hard.getTime(),"The hard limit must wake the scheduler even with an untimed wait");
   await sleep(Math.max(0,armed-Date.now()+25));
+  // A verification started before the cutoff cannot claim timely completion
+  // by backdating the result or moving the deadline in the final statement.
+  await assert.rejects(admin.query(`UPDATE finnor_os.work_objective_loops
+    SET state='completed',completed_at=deadline_at-interval '1 second',deadline_at=deadline_at+interval '1 hour'
+    WHERE id=$1`,[waiting]),/Objective completion exceeded its hard deadline/);
   assert.equal(await scheduleDueTick(objectiveScans,second,{clock:clock(19),deadlineOnly:true}),1);
   assert(await queue.tick());
   assert.equal(await recoverRunnableObjectives(tenant),0,"An already queued controller is not new work");
@@ -226,6 +231,51 @@ try {
       observed:state.status,originalBoundMs:3_600_000,latenessMs:finished(deadline,state.committed_at,3_600_000)});
   } finally { running.stop(); }
 
+  // Optional unscaled run in this fixture's private PostgreSQL instance.
+  // Let a real controller and a background worker run without any synthetic tick.
+  let soak: Record<string, unknown> | undefined;
+  if (process.env.FINNOR_DEADLINE_SOAK === "1") {
+    const real = startScheduler(approvalScans);
+    const controller = new AbortController();
+    const workers = queue.runLoop(500, controller.signal, 1);
+    try {
+      const started = Date.now();
+      const delayed = await action(75_000 - 86_400_000);
+      const deadline = delayed.createdAt + 86_400_000;
+      const listener = async () => (await admin.query(`SELECT pid FROM pg_stat_activity
+        WHERE datname=current_database() AND application_name='finnor-scheduler-deadlines'`)).rows;
+      await sleep(10_000);
+      const connections = await listener();
+      assert.equal(connections.length, 1);
+      const cut = await admin.query(`SELECT pg_terminate_backend(pid) AS lost FROM pg_stat_activity
+        WHERE datname=current_database() AND application_name='finnor-scheduler-deadlines' AND pid=$1`,
+        [connections[0].pid]);
+      assert.equal(cut.rows[0]?.lost, true);
+      const disconnect = performance.now();
+      let restored = false;
+      while (!restored && performance.now()-disconnect < 30_000) {
+        await sleep(200);
+        restored = (await listener()).some(row => row.pid !== connections[0].pid);
+      }
+      const reconnectMs = Math.ceil(performance.now()-disconnect);
+      assert(restored, "The deadline listener did not recover");
+      await sleep(Math.max(0,deadline-Date.now()-2000));
+      assert.equal((await actionState(delayed.id)).status,"pending");
+      const idleJobs = await admin.query(`SELECT count(*)::int AS n FROM finnor_os.jobs
+        WHERE tenant_id=$1 AND accepted_at >= $2 AND type='scan_approval_expiry'`, [tenant,new Date(started)]);
+      await sleep(Math.max(0,deadline-Date.now()));
+      let end = await actionState(delayed.id);
+      while (end.status==="pending" && Date.now()<deadline+15_000) {
+        await sleep(100);
+        end=await actionState(delayed.id);
+      }
+      assert.equal(end.status,"needs_human_review");
+      const latenessMs = finished(deadline,end.committed_at,15_000);
+      soak = { durationMs: Date.now()-started, reconnectMs, deadline: new Date(deadline),
+        idleApprovalJobs: idleJobs.rows[0].n, latenessMs, status:end.status };
+    } finally { controller.abort(); await workers; real.stop(); }
+  }
+
   let discoveryLease:Awaited<ReturnType<typeof db.acquireComputeControlLease>> = null;
   for (let attempt=0;!discoveryLease && attempt<20;attempt++) {
     discoveryLease=await db.acquireComputeControlLease("proactive-scheduler","subscription-fixture");
@@ -251,6 +301,6 @@ try {
   assert.deepEqual(discovery.rows.map(row=>[row.status,row.scope_id]),[["completed",null],["queued",scopeId]]);
   cases.push({kind:"configured_subscription_discovery",scopeId,job:discovery.rows[0],scopedDelivery:discovery.rows[1]});
   await db.releaseComputeControlLease(discoveryLease);
-  await writeFile(output,JSON.stringify({workerRole:visibility.rows[0],schedulerRole:definer.rows[0],cases},null,2)+"\n");
+  await writeFile(output,JSON.stringify({workerRole:visibility.rows[0],schedulerRole:definer.rows[0],cases,soak},null,2)+"\n");
   console.log(`Verified ${cases.length} durable scheduler boundary outcomes.`);
 } finally { await fixture.stop(); }

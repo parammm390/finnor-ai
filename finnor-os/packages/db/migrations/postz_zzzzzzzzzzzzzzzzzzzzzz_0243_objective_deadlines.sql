@@ -70,3 +70,21 @@ RETURNS timestamptz LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_cata
   WHERE EXISTS (SELECT 1 FROM finnor_os.compute_control_leases WHERE lease_name='proactive-scheduler'
     AND owner_id=p_owner AND lease_token=p_token AND fence=p_fence AND expires_at>statement_timestamp());
 $$;
+
+-- A read may begin before the limit but finish after it. Abort its terminal
+-- transition, including same-transaction publication and budget mutations.
+-- The ordinary due owner can then expire the still-open loop. Keep provider
+-- reconciliation independent of whether this objective was on time.
+CREATE FUNCTION finnor_os.check_objective_completion_time()
+RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog AS $$
+BEGIN
+  IF greatest(clock_timestamp(),NEW.completed_at) >= least(OLD.deadline_at,NEW.deadline_at) THEN
+    RAISE EXCEPTION USING ERRCODE='23514', MESSAGE='Objective completion exceeded its hard deadline';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+REVOKE ALL ON FUNCTION finnor_os.check_objective_completion_time() FROM PUBLIC;
+CREATE TRIGGER objective_completion_deadline AFTER UPDATE OF state ON finnor_os.work_objective_loops
+  FOR EACH ROW WHEN (NEW.state='completed' AND OLD.state IS DISTINCT FROM 'completed')
+  EXECUTE FUNCTION finnor_os.check_objective_completion_time();
