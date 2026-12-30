@@ -12,7 +12,7 @@ import { advanceWorkflow } from "@finnor/workflow-runtime/steps";
 import { materializeSourceRecord, observeExternalEffect } from "@finnor/data-platform";
 import { createSourceAdapterRegistry, IntegrationError, recoverStaleProviderOperations } from "@finnor/tools";
 import { observeRecoveredAuthorizedAttempt, settleRecoveredEligibilityRefusal } from "@finnor/orchestration/durable-execution";
-import { observeDelegatedEffect, settleExternalEffectObservation } from "@finnor/orchestration/external-observation";
+import { observeDelegatedEffect, resumeVerifiedObservation, settleExternalEffectObservation } from "@finnor/orchestration/external-observation";
 import { delegatedTestDispatch } from "../../../../packages/orchestration/src/delegated-test-effects";
 import { ELIGIBILITY_TEST_PROVIDER, readEligibilityTestProvider } from "../../../../packages/tools/src/eligibility-test-provider";
 import { readSourcingTestProvider, SOURCING_TEST_PROVIDER } from "../../../../packages/tools/src/sourcing-test-provider";
@@ -102,7 +102,7 @@ async function handleObservation(payload: Record<string, unknown>, parkedRuntime
       )).limit(2));
       if (eligibilityMembers.length > 1) throw new Error("Eligibility exercise has more than one logical provider operation");
       if (eligibilityMembers[0]?.domainActionId) {
-        await handleObservation({ tenantId, ...eligibilityMembers[0] }, integrationOperationId);
+        await handleObservation({ tenantId, attempt, ...eligibilityMembers[0] }, integrationOperationId);
         return;
       }
     }
@@ -141,6 +141,8 @@ async function handleObservation(payload: Record<string, unknown>, parkedRuntime
   if ((!standing && operation.verificationStatus === "divergent") || operation.verificationStatus === "verified") {
     // Settlement may have completed the step and then died before advancing its run.
     if (operation.verificationStatus === "verified" && operation.workflowStepId) {
+      if (operation.observation && await resumeVerifiedObservation(tenantId, operation.businessEffectId, operation.workflowStepId,
+        { integrationOperationId, domainActionId, externalOperationKey })) return;
       const [settled] = await withTenant(tenantId, (db) => db.select({ runId: workflowSteps.workflowRunId }).from(workflowSteps)
         .innerJoin(workflowRuns, and(eq(workflowRuns.tenantId, workflowSteps.tenantId), eq(workflowRuns.id, workflowSteps.workflowRunId)))
         .where(and(
@@ -207,6 +209,13 @@ async function handleObservation(payload: Record<string, unknown>, parkedRuntime
         : { ...expected, status: sourcing ? "received" : "exercised" },
       observed, evidence: { mechanism: "read_after_write" },
     }), { domainActionId, externalOperationKey });
+    // A lost read is not evidence of absence. Retry only observation, bound
+    // to the same parked operation. Never create another dispatch reservation.
+    if (sourcing && !observed && attempt < 5) {
+      const retry = parkedRuntimeId ? { tenantId, integrationOperationId: parkedRuntimeId }
+        : { tenantId, domainActionId, externalOperationKey };
+      await reschedule(retry, tenantId, domainActionId + ":" + externalOperationKey, attempt);
+    }
     return;
   }
   const registry = createSourceAdapterRegistry();
