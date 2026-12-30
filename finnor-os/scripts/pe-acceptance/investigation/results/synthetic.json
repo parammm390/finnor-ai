@@ -1,0 +1,624 @@
+{
+  "syntheticCases": 100,
+  "inputSha256": "caad39035e7ec38cba71a3c2ee582933c97571382bb776b4df214880ce23e378",
+  "counts": {
+    "amounts": 7900,
+    "no operating breach": 130,
+    "Year 1 liquidity": 25,
+    "gridPoints": 24300,
+    "Negotiate": 39,
+    "Investigate": 30,
+    "Year 3 liquidity": 12,
+    "Year 2 liquidity": 10,
+    "Reject current terms": 17,
+    "Year 1 covenant": 7,
+    "Review with committee": 14,
+    "Opening liquidity": 4,
+    "Year 3 covenant": 5,
+    "Year 3 refinancing": 4,
+    "Year 1 refinancing": 2,
+    "Year 2 refinancing": 1
+  },
+  "results": [
+    {
+      "seed": 2000,
+      "minimumDistance": 0.5,
+      "conditional": "Negotiate",
+      "recommendation": "Negotiate"
+    },
+    {
+      "seed": 2001,
+      "minimumDistance": 0.5,
+      "conditional": "Investigate",
+      "recommendation": "Investigate"
+    },
+    {
+      "seed": 2002,
+      "minimumDistance": 0.5,
+      "conditional": "Investigate",
+      "recommendation": "Investigate"
+    },
+    {
+      "seed": 2003,
+      "minimumDistance": 0.5,
+      "conditional": "Investigate",
+      "recommendation": "Investigate"
+    },
+    {
+      "seed": 2004,
+      "minimumDistance": 1.0,
+      "conditional": "Negotiate",
+      "recommendation": "Negotiate"
+    },
+    {
+      "seed": 2005,
+      "minimumDistance": 3.5,
+      "conditional": "Investigate",
+      "recommendation": "Investigate"
+    },
+    {
+      "seed": 2006,
+      "minimumDistance": 1.0,
+      "conditional": "Investigate",
+      "recommendation": "Investigate"
+    },
+    {
+      "seed": 2007,
+      "minimumDistance": 2.5,
+      "conditional": "Negotiate",
+      "recommendation": "Negotiate"
+    },
+    {
+      "seed": 2008,
+      "minimumDistance": 0.0,
+      "conditional": "Reject current terms",
+      "recommendation": "Reject current terms"
+    },
+    {
+      "seed": 2009,
+      "minimumDistance": 0.5,
+      "conditional": "Negotiate",
+      "recommendation": "Negotiate"
+    },
+    {
+      "seed": 2010,
+      "minimumDistance": 0.5,
+      "conditional": "Negotiate",
+      "recommendation": "Negotiate"
+    },
+    {
+      "seed": 2011,
+      "minimumDistance": 0.0,
+      "conditional": "Reject current terms",
+      "recommendation": "Reject current terms"
+    },
+    {
+      "seed": 2012,
+      "minimumDistance": 1.0,
+      "conditional": "Negotiate",
+      "recommendation": "Negotiate"
+    },
+    {
+      "seed": 2013,
+      "minimumDistance": 0.5,
+      "conditional": "Investigate",
+      "recommendation": "Investigate"
+    },
+    {
+      "seed": 2014,
+      "minimumDistance": 1.5,
+      "conditional": "Negotiate",
+      "recommendation": "Negotiate"
+    },
+    {
+      "seed": 2015,
+      "minimumDistance": 1.0,
+      "conditional": "Investigate",
+      "recommendation": "Investigate"
+    },
+    {
+      "seed": 2016,
+      "minimumDistance": null,
+      "conditional": "Review with committee",
+      "recommendation": "Insufficient evidence"
+    },
+    {
+      "seed": 2017,
+      "minimumDistance": 1.0,
+      "conditional": "Investigate",
+      "recommendation": "Investigate"
+    },
+    {
+      "seed": 2018,
+      "minimumDistance": 0.5,
+      "conditional": "Investigate",
+      "recommendation": "Investigate"
+    },
+    {
+      "seed": 2019,
+      "minimumDistance": 0.5,
+      "conditional": "Negotiate",
+      "recommendation": "Negotiate"
+    },
+    {
+      "seed": 2020,
+      "minimumDistance": 2.5,
+      "conditional": "Negotiate",
+      "recommendation": "Negotiate"
+    },
+    {
+      "seed": 2021,
+      "minimumDistance": null,
+      "conditional": "Review with committee",
+      "recommendation": "Insufficient evidence"
+    },
+    {
+      "seed": 2022,
+      "minimumDistance": 1.5,
+      "conditional": "Investigate",
+      "recommendation": "Investigate"
+    },
+    {
+      "seed": 2023,
+      "minimumDistance": 0.0,
+      "conditional": "Reject current terms",
+      "recommendation": "Reject current terms"
+    },
+    {
+      "seed": 2024,
+      "minimumDistance": 1.0,
+      "conditional": "Negotiate",
+      "recommendation": "Negotiate"
+    },
+    {
+      "seed": 2025,
+      "minimumDistance": 1.0,
+      "conditional": "Negotiate",
+      "recommendation": "Negotiate"
+    },
+    {
+      "seed": 2026,
+      "minimumDistance": 0.0,
+      "conditional": "Reject current terms",
+      "recommendation": "Reject current terms"
+    },
+    {
+      "seed": 2027,
+      "minimumDistance": null,
+      "conditional": "Review with committee",
+      "recommendation": "Insufficient evidence"
+    },
+    {
+      "seed": 2028,
+      "minimumDistance": 0.5,
+      "conditional": "Negotiate",
+      "recommendation": "Negotiate"
+    },
+    {
+      "seed": 2029,
+      "minimumDistance": 0.5,
+      "conditional": "Investigate",
+      "recommendation": "Investigate"
+    },
+    {
+      "seed": 2030,
+      "minimumDistance": 1.5,
+      "conditional": "Negotiate",
+      "recommendation": "Negotiate"
+    },
+    {
+      "seed": 2031,
+      "minimumDistance": 1.0,
+      "conditional": "Investigate",
+      "recommendation": "Investigate"
+    },
+    {
+      "seed": 2032,
+      "minimumDistance": 2.0,
+      "conditional": "Negotiate",
+      "recommendation": "Negotiate"
+    },
+    {
+      "seed": 2033,
+      "minimumDistance": 1.0,
+      "conditional": "Negotiate",
+      "recommendation": "Negotiate"
+    },
+    {
+      "seed": 2034,
+      "minimumDistance": 0.0,
+      "conditional": "Reject current terms",
+      "recommendation": "Reject current terms"
+    },
+    {
+      "seed": 2035,
+      "minimumDistance": 1.0,
+      "conditional": "Negotiate",
+      "recommendation": "Negotiate"
+    },
+    {
+      "seed": 2036,
+      "minimumDistance": 0.5,
+      "conditional": "Investigate",
+      "recommendation": "Investigate"
+    },
+    {
+      "seed": 2037,
+      "minimumDistance": null,
+      "conditional": "Review with committee",
+      "recommendation": "Insufficient evidence"
+    },
+    {
+      "seed": 2038,
+      "minimumDistance": 1.0,
+      "conditional": "Negotiate",
+      "recommendation": "Negotiate"
+    },
+    {
+      "seed": 2039,
+      "minimumDistance": 1.5,
+      "conditional": "Negotiate",
+      "recommendation": "Negotiate"
+    },
+    {
+      "seed": 2040,
+      "minimumDistance": 0.0,
+      "conditional": "Reject current terms",
+      "recommendation": "Reject current terms"
+    },
+    {
+      "seed": 2041,
+      "minimumDistance": 1.5,
+      "conditional": "Negotiate",
+      "recommendation": "Negotiate"
+    },
+    {
+      "seed": 2042,
+      "minimumDistance": 2.0,
+      "conditional": "Negotiate",
+      "recommendation": "Negotiate"
+    },
+    {
+      "seed": 2043,
+      "minimumDistance": 1.0,
+      "conditional": "Investigate",
+      "recommendation": "Investigate"
+    },
+    {
+      "seed": 2044,
+      "minimumDistance": 1.0,
+      "conditional": "Investigate",
+      "recommendation": "Investigate"
+    },
+    {
+      "seed": 2045,
+      "minimumDistance": null,
+      "conditional": "Review with committee",
+      "recommendation": "Insufficient evidence"
+    },
+    {
+      "seed": 2046,
+      "minimumDistance": 1.5,
+      "conditional": "Investigate",
+      "recommendation": "Investigate"
+    },
+    {
+      "seed": 2047,
+      "minimumDistance": 0.5,
+      "conditional": "Investigate",
+      "recommendation": "Investigate"
+    },
+    {
+      "seed": 2048,
+      "minimumDistance": 0.0,
+      "conditional": "Reject current terms",
+      "recommendation": "Reject current terms"
+    },
+    {
+      "seed": 2049,
+      "minimumDistance": 0.0,
+      "conditional": "Reject current terms",
+      "recommendation": "Reject current terms"
+    },
+    {
+      "seed": 2050,
+      "minimumDistance": null,
+      "conditional": "Review with committee",
+      "recommendation": "Insufficient evidence"
+    },
+    {
+      "seed": 2051,
+      "minimumDistance": 1.0,
+      "conditional": "Investigate",
+      "recommendation": "Investigate"
+    },
+    {
+      "seed": 2052,
+      "minimumDistance": 0.0,
+      "conditional": "Reject current terms",
+      "recommendation": "Reject current terms"
+    },
+    {
+      "seed": 2053,
+      "minimumDistance": null,
+      "conditional": "Review with committee",
+      "recommendation": "Insufficient evidence"
+    },
+    {
+      "seed": 2054,
+      "minimumDistance": 0.0,
+      "conditional": "Reject current terms",
+      "recommendation": "Reject current terms"
+    },
+    {
+      "seed": 2055,
+      "minimumDistance": 2.0,
+      "conditional": "Negotiate",
+      "recommendation": "Negotiate"
+    },
+    {
+      "seed": 2056,
+      "minimumDistance": null,
+      "conditional": "Review with committee",
+      "recommendation": "Insufficient evidence"
+    },
+    {
+      "seed": 2057,
+      "minimumDistance": 1.0,
+      "conditional": "Negotiate",
+      "recommendation": "Negotiate"
+    },
+    {
+      "seed": 2058,
+      "minimumDistance": 4.0,
+      "conditional": "Negotiate",
+      "recommendation": "Negotiate"
+    },
+    {
+      "seed": 2059,
+      "minimumDistance": 0.5,
+      "conditional": "Investigate",
+      "recommendation": "Investigate"
+    },
+    {
+      "seed": 2060,
+      "minimumDistance": 1.0,
+      "conditional": "Investigate",
+      "recommendation": "Investigate"
+    },
+    {
+      "seed": 2061,
+      "minimumDistance": null,
+      "conditional": "Review with committee",
+      "recommendation": "Insufficient evidence"
+    },
+    {
+      "seed": 2062,
+      "minimumDistance": 1.0,
+      "conditional": "Investigate",
+      "recommendation": "Investigate"
+    },
+    {
+      "seed": 2063,
+      "minimumDistance": 0.0,
+      "conditional": "Reject current terms",
+      "recommendation": "Reject current terms"
+    },
+    {
+      "seed": 2064,
+      "minimumDistance": 0.0,
+      "conditional": "Reject current terms",
+      "recommendation": "Reject current terms"
+    },
+    {
+      "seed": 2065,
+      "minimumDistance": 0.0,
+      "conditional": "Reject current terms",
+      "recommendation": "Reject current terms"
+    },
+    {
+      "seed": 2066,
+      "minimumDistance": 0.5,
+      "conditional": "Investigate",
+      "recommendation": "Investigate"
+    },
+    {
+      "seed": 2067,
+      "minimumDistance": null,
+      "conditional": "Review with committee",
+      "recommendation": "Insufficient evidence"
+    },
+    {
+      "seed": 2068,
+      "minimumDistance": null,
+      "conditional": "Review with committee",
+      "recommendation": "Insufficient evidence"
+    },
+    {
+      "seed": 2069,
+      "minimumDistance": null,
+      "conditional": "Review with committee",
+      "recommendation": "Insufficient evidence"
+    },
+    {
+      "seed": 2070,
+      "minimumDistance": 0.5,
+      "conditional": "Investigate",
+      "recommendation": "Investigate"
+    },
+    {
+      "seed": 2071,
+      "minimumDistance": 1.0,
+      "conditional": "Negotiate",
+      "recommendation": "Negotiate"
+    },
+    {
+      "seed": 2072,
+      "minimumDistance": 1.0,
+      "conditional": "Negotiate",
+      "recommendation": "Negotiate"
+    },
+    {
+      "seed": 2073,
+      "minimumDistance": 1.0,
+      "conditional": "Investigate",
+      "recommendation": "Investigate"
+    },
+    {
+      "seed": 2074,
+      "minimumDistance": 2.0,
+      "conditional": "Investigate",
+      "recommendation": "Investigate"
+    },
+    {
+      "seed": 2075,
+      "minimumDistance": 2.0,
+      "conditional": "Investigate",
+      "recommendation": "Investigate"
+    },
+    {
+      "seed": 2076,
+      "minimumDistance": 1.0,
+      "conditional": "Negotiate",
+      "recommendation": "Negotiate"
+    },
+    {
+      "seed": 2077,
+      "minimumDistance": 0.0,
+      "conditional": "Reject current terms",
+      "recommendation": "Reject current terms"
+    },
+    {
+      "seed": 2078,
+      "minimumDistance": 2.5,
+      "conditional": "Negotiate",
+      "recommendation": "Negotiate"
+    },
+    {
+      "seed": 2079,
+      "minimumDistance": 1.0,
+      "conditional": "Investigate",
+      "recommendation": "Investigate"
+    },
+    {
+      "seed": 2080,
+      "minimumDistance": 1.5,
+      "conditional": "Negotiate",
+      "recommendation": "Negotiate"
+    },
+    {
+      "seed": 2081,
+      "minimumDistance": 0.5,
+      "conditional": "Negotiate",
+      "recommendation": "Negotiate"
+    },
+    {
+      "seed": 2082,
+      "minimumDistance": 0.5,
+      "conditional": "Negotiate",
+      "recommendation": "Negotiate"
+    },
+    {
+      "seed": 2083,
+      "minimumDistance": 0.0,
+      "conditional": "Reject current terms",
+      "recommendation": "Reject current terms"
+    },
+    {
+      "seed": 2084,
+      "minimumDistance": 0.5,
+      "conditional": "Negotiate",
+      "recommendation": "Negotiate"
+    },
+    {
+      "seed": 2085,
+      "minimumDistance": 0.0,
+      "conditional": "Reject current terms",
+      "recommendation": "Reject current terms"
+    },
+    {
+      "seed": 2086,
+      "minimumDistance": 1.0,
+      "conditional": "Investigate",
+      "recommendation": "Investigate"
+    },
+    {
+      "seed": 2087,
+      "minimumDistance": 1.0,
+      "conditional": "Negotiate",
+      "recommendation": "Negotiate"
+    },
+    {
+      "seed": 2088,
+      "minimumDistance": null,
+      "conditional": "Review with committee",
+      "recommendation": "Insufficient evidence"
+    },
+    {
+      "seed": 2089,
+      "minimumDistance": 0.5,
+      "conditional": "Negotiate",
+      "recommendation": "Negotiate"
+    },
+    {
+      "seed": 2090,
+      "minimumDistance": 1.0,
+      "conditional": "Negotiate",
+      "recommendation": "Negotiate"
+    },
+    {
+      "seed": 2091,
+      "minimumDistance": 0.5,
+      "conditional": "Negotiate",
+      "recommendation": "Negotiate"
+    },
+    {
+      "seed": 2092,
+      "minimumDistance": 1.5,
+      "conditional": "Investigate",
+      "recommendation": "Investigate"
+    },
+    {
+      "seed": 2093,
+      "minimumDistance": 1.5,
+      "conditional": "Negotiate",
+      "recommendation": "Negotiate"
+    },
+    {
+      "seed": 2094,
+      "minimumDistance": 2.0,
+      "conditional": "Negotiate",
+      "recommendation": "Negotiate"
+    },
+    {
+      "seed": 2095,
+      "minimumDistance": 0.5,
+      "conditional": "Negotiate",
+      "recommendation": "Negotiate"
+    },
+    {
+      "seed": 2096,
+      "minimumDistance": 1.0,
+      "conditional": "Negotiate",
+      "recommendation": "Negotiate"
+    },
+    {
+      "seed": 2097,
+      "minimumDistance": 1.0,
+      "conditional": "Investigate",
+      "recommendation": "Investigate"
+    },
+    {
+      "seed": 2098,
+      "minimumDistance": null,
+      "conditional": "Review with committee",
+      "recommendation": "Insufficient evidence"
+    },
+    {
+      "seed": 2099,
+      "minimumDistance": 0.0,
+      "conditional": "Reject current terms",
+      "recommendation": "Reject current terms"
+    }
+  ]
+}

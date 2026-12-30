@@ -1,0 +1,263 @@
+{
+  "predictionLock": "0169a0f3134be450eb1944644bbb6da84e51b66ab9f156eb46ba4bbdab12f93a",
+  "issuerCount": 1801,
+  "observed": 1418,
+  "unobserved": 383,
+  "withheld": 124,
+  "eventCount": 904,
+  "candidate": {
+    "classificationTP_FN_FP_TN": [
+      845,
+      59,
+      114,
+      400
+    ],
+    "recall": [
+      0.9347345132743363,
+      0.9167232172641,
+      0.9490667202967629
+    ],
+    "falsePositiveRate": [
+      0.22178988326848248,
+      0.18801187670894373,
+      0.2596955343240548
+    ],
+    "precision": [
+      0.881126173096976,
+      0.8591066678884209,
+      0.9001045119555924
+    ],
+    "brier": 0.12171871187257946,
+    "logLossBits": 0.5659292223344812,
+    "calibration": [
+      {
+        "n": 459,
+        "averagePrediction": 0.07153399970923385,
+        "observed": [
+          0.12854030501089325,
+          0.10097659842234791,
+          0.16227004153032848
+        ]
+      },
+      {
+        "n": 181,
+        "averagePrediction": 0.2967775887509924,
+        "observed": [
+          0.6685082872928176,
+          0.5970521794944371,
+          0.732960364061464
+        ]
+      },
+      {
+        "n": 79,
+        "averagePrediction": 0.49034556995887657,
+        "observed": [
+          0.7341772151898734,
+          0.6275696440079394,
+          0.8190666236248832
+        ]
+      },
+      {
+        "n": 135,
+        "averagePrediction": 0.7131093584045146,
+        "observed": [
+          0.8888888888888888,
+          0.8247586349666216,
+          0.9314996242452098
+        ]
+      },
+      {
+        "n": 564,
+        "averagePrediction": 0.9104897335268513,
+        "observed": [
+          0.9680851063829787,
+          0.9501184436943212,
+          0.9797185587679721
+        ]
+      }
+    ],
+    "regretUnits": 350,
+    "correctArithmetic": null,
+    "wrongArithmetic": null,
+    "timeMsMedianP95Max": [
+      0.414902,
+      1.781457,
+      155.269408
+    ],
+    "late": [],
+    "inferenceSeconds": 1.367240263
+  },
+  "comparator": {
+    "classificationTP_FN_FP_TN": [
+      863,
+      41,
+      157,
+      357
+    ],
+    "recall": [
+      0.9546460176991151,
+      0.939050759786169,
+      0.9663936787316798
+    ],
+    "falsePositiveRate": [
+      0.30544747081712065,
+      0.26719370105582985,
+      0.3465877052609523
+    ],
+    "precision": [
+      0.846078431372549,
+      0.8226370276556245,
+      0.8669228586683901
+    ],
+    "brier": 0.10992098691703553,
+    "logLossBits": 0.5177598196692195,
+    "calibration": [
+      {
+        "n": 398,
+        "averagePrediction": 0.049931219821658934,
+        "observed": [
+          0.10301507537688442,
+          0.07684777771397924,
+          0.1367724373834719
+        ]
+      },
+      {
+        "n": 138,
+        "averagePrediction": 0.2979678854882127,
+        "observed": [
+          0.4492753623188406,
+          0.36877791717856917,
+          0.5325203343311231
+        ]
+      },
+      {
+        "n": 172,
+        "averagePrediction": 0.4795712240262603,
+        "observed": [
+          0.7616279069767442,
+          0.6926758479447824,
+          0.8191488410254996
+        ]
+      },
+      {
+        "n": 139,
+        "averagePrediction": 0.7290219713514142,
+        "observed": [
+          0.841726618705036,
+          0.7719787343515137,
+          0.8930942825724231
+        ]
+      },
+      {
+        "n": 571,
+        "averagePrediction": 0.9319051443010563,
+        "observed": [
+          0.968476357267951,
+          0.9507230651884117,
+          0.9799683310813844
+        ]
+      }
+    ],
+    "regretUnits": 321,
+    "correctArithmetic": null,
+    "wrongArithmetic": null,
+    "timeMsMedianP95Max": [
+      12.025183,
+      40.087611,
+      330.931587
+    ],
+    "late": [],
+    "inferenceSeconds": 30.082888071000003
+  },
+  "comparatorName": "random forest",
+  "signedWorkMsMedianP95Max": null,
+  "signedWorkSeconds": null,
+  "differenceBrier": [
+    0.011797724955543936,
+    0.007843233630121661,
+    0.015774047608672258
+  ],
+  "differenceRegretPerCase": [
+    0.020451339915373765,
+    -0.005641748942172073,
+    0.04724964739069112
+  ],
+  "worseDecisions": [
+    "146972bad6db5e5c480dfe8d83c21fc21b1fadff814ec4bf650e3d4fb1d16e6f",
+    "3de4c0f7991b169710e4691f62e27d59a860e50be3dd9db273feac1ae38b9bcc",
+    "464a4ad66536ecefc7d0237677c46ed342d578e33b5ccdec43268b4db1d5b8c7",
+    "47ee6143860cda24e86d36e436dd9e2ae251aec98acee3820c0b69a657e4cd63",
+    "4ec6e22f54f19201e93c3f882f03e8fa0d94b066ef3612de94f286324c02e5b3",
+    "5a265936ca65e0a794347b49e50d5f53afb090972478b3e88ad91fbb66348078",
+    "608664567f1f9370431ffa03c7671ef5bb42d703d5e66447288f96f80f9b39a9",
+    "66abc2ce3bd36830d02f704cdff40e5a85716a37138b5b1f922242b763e965d2",
+    "871b3dc1ebe0527c0379646b5dda0fabb1829ee2af0fb125fae108b30dd081e0",
+    "99bb0ea412b0cd1e7bc3d0cc89f2478de84f5e97895a9da99795d078590166ac",
+    "9f82d0e6ec185f9513e1751f09994cd77b44302d42fca6deef9d8ee1a9176891",
+    "aef229ce7847fb7158b2d5bbedf73a24024bb69962ec197cbb2eec878b7dc25e",
+    "afea8ce4cee767ef6dddd1717e953a9c9cd1c2d3c2193f997bb6af7b2163177f",
+    "b2b471d8325d6f08b7b0676efb824b7ea240557a299a206cf2b1df070f35b7be",
+    "b74e1ca2647c332cf5900577812236c7a9f1229bf596e0029ca328d6c4ccfd8e",
+    "c3cf4a90f48c8eb2d1dd03ea49a6b764f1c46f798e1ccd6dddd3755d0d9703e9",
+    "d1587beddbad7dd5269cfa60b1cde67cb1daf1625397472141c691a97604e0a5",
+    "d188c9520fe020896e992dce7af1c9d03f67243b12855d965904cdb232d960be",
+    "e19fa34631997aff3936ee261b4b85ebc15a1a68649ca882a7b2f362102504dc",
+    "e8a8b7bd19a76ad4af42881854a2b21c232459fedc278eb447ce05054d5673ad",
+    "fba9620402b52293f0fe1c811632b8fe5860d1347c1fd2516713e7f7d29f62d0"
+  ],
+  "betterDecisions": [
+    "02616a62559459c080b86af9dc6764a413f5a63a4795c6d1042539cc3d271a10",
+    "0b90723c5330fe0e77f17a49a510d76a0d2dd9c69913cc43f1f99d5c774b7738",
+    "0eb5b0530ee8b3ec01e3e4dbc63c984f0001355153cfa7d3f3a87162886435ca",
+    "107e19110a05e54ada0ed083a89e400650e2c583c4c59f2f996d8aa8b4100dc0",
+    "13d4400a18aefd6d4a0978fbc8089683307be26205e12774973d7248548fa5ea",
+    "176c18fcf12d8d1bbb106f9cfdb39cc74b294e14bd6c8ae02769b9d7093d4fd0",
+    "18cf3ff68ebafb71d9c45b9960557699676bdb783a64d0bddb3126c381239320",
+    "29ec7f2bb03743385a61667471015f12a9a7156be92c0ba68e86f3f441caf183",
+    "2a606c0943c665958142e0df5288a60121c8c54abd8e79c7b746d688577a5a0e",
+    "2cf2f8ec8744c7bb8d6558e25d05aa9686dc18b8e8eda5e95e41bc55f9fc342b",
+    "31aaeebed1308a7ef598a9997a637db662063cc49a6e504e585df32297444bb4",
+    "4583e972ab445582377ee8b34d25d4de2dec8d320fdf8734875c726fb93236aa",
+    "5c66353043080fe6652d5c9b23850a5136e2f4bd3ee2fdd8127359497a789a9e",
+    "602b91af1cdb73e35c763363d8402542584a53a417f7e9f43d57b3c036e6916e",
+    "62f3fdf34aae94903856d04743808bbbce823190407d1e94aac8e275ab643c06",
+    "6671cbef152baa1ab285ba2faa76b864963a50f5b523f1c3454102c1be999555",
+    "66fbc526b65d4c529875e71ccf73e2af4ffbdc7f670a55fbdee912fe74afc0c4",
+    "69587d063c506c1c3975ac7b1684070875e948757dac2be16f1b11292394eaaa",
+    "80594456ab86d7ce45835ed904b3f87e6288e888eb81405a47bc68d7074f9dc5",
+    "83501c46f4b0f3351e227f0a42944a315372bf868726dc825e544046023af2e0",
+    "8476a6805279df6ee5057c25662a3313449af552b8010ea20304d427c573a3d5",
+    "8be28b7f8d0ea698e4af68c37ffffebc11efe8267648d1eb20ac70ba667cebce",
+    "90f9a18d4984cbd70901f470399b660144bb9fa3f6c78700e431ea2d9091aa2a",
+    "928e8b432734cc154fc88fca8b48d79a52d1dfa1366717e5a012668e415cd7b1",
+    "92a8d9433dd9bb2f8ba9b8621b521ef1d2756b80eb77bb5942b47b54547e06ae",
+    "99836c40db2c1725ebb0f507e433878ea1d6ee3660361152f37b984b67de7cb6",
+    "9fda685f06094b2338b471cf096a2104bc501e065fe7d4d8381d1b352ee91eba",
+    "b207bca9106ed2a6a6a08f1f45849bebea758ab53ea454b8f068f1a26ceed676",
+    "b37b2d5824a3c4ac3685b4f6a7a538d00c8435a870cfd1293f4c2de99e79d578",
+    "b9942c1321ac126fa8486a453d87f39bd231bf2ec268affa8234fbe49a822f4f",
+    "bb4f8110c6d9ba5c56cf85d7ba937878d77ab12dc8f9c7bc33f08e1a5bcaeaf3",
+    "bc75fe2efc7a2ce7d810a9db65d938c484e5027cff7e6d7e9fa9916f2dc77a79",
+    "c04c43fec9d14bdcc54d9b2a569f2f7b908cd0554ed54b5809d06dfe891a43ea",
+    "c0acd6035f5fe22fa4ac4864e9383d49ba02e102de42c7c5f7c2c708e947517a",
+    "c65ff25cfa38e97f5f6e0d8bbc1c4804df21af00077248eb7068dab7b0bba9ff",
+    "cd660c0e7e3eafc7b44270dd48aa570d01f18b97878afa94263e41a1ce1977fa",
+    "cf0f6b993755480151e74fc62b75ae762dfd74e0e792cdabbd341c8dd25dd016",
+    "d5baea7720867eeec96531a9fab59e04a044bcfb5203f96fb0b964598ced58ae",
+    "e2a2ef030654123df20800d95f4fa0e9fc3bf755a5523881f74676aaa96ee2da",
+    "e3ac2f103d5e4433974a05cfaf95b60e85e5c312699125c8cf7eb912605b62f4",
+    "e69098639007caf2046fc65b06955a547e8b91c90e12ea26bb8837faa10f8698",
+    "e9fc926dd59a59ecc935c2819bae756984e177686463ed0ff9bea7119496b713",
+    "eeb1ca92d2f6243f2e8ba8201a73970d18ea1a7af20df8e9b89991246dcf6a0b",
+    "ef9addcbca3ff1bce5aa5ea7274ce19b6400a72676e4798b76b95b9bf4293315",
+    "f8c88476e46136600cec2d12b3132fc34926724cb4e9d365aecc47e85d01fa1d",
+    "ff1b10654bd4ec317a886576f92f3f7a861bbe98c4abce9e37fb2136410c359f"
+  ],
+  "worseSquaredErrorCount": 927,
+  "favorableCashAfterProfitLoss": 182,
+  "negativeCashAfterProfit": 113,
+  "fullCostUsd": null,
+  "independentExpertReview": null,
+  "informationPerDollar": null,
+  "peInvestmentRegret": null
+}

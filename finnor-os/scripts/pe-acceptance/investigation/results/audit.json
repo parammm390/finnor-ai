@@ -1,0 +1,89 @@
+[
+  {
+    "year": 2018,
+    "matched": 446,
+    "bridges": 1058,
+    "worseDecisions": 10,
+    "worseLoss": 256,
+    "sums": [
+      {
+        "cells": [
+          124,
+          18,
+          44,
+          260
+        ],
+        "penalty": 116,
+        "loss": 38.32171887726836
+      },
+      {
+        "cells": [
+          125,
+          17,
+          46,
+          258
+        ],
+        "penalty": 114,
+        "loss": 36.95603660592102
+      }
+    ]
+  },
+  {
+    "year": 2022,
+    "matched": 1418,
+    "bridges": 0,
+    "worseDecisions": 21,
+    "worseLoss": 927,
+    "sums": [
+      {
+        "cells": [
+          845,
+          59,
+          114,
+          400
+        ],
+        "penalty": 350,
+        "loss": 172.5971334353178
+      },
+      {
+        "cells": [
+          863,
+          41,
+          157,
+          357
+        ],
+        "penalty": 321,
+        "loss": 155.86795944835623
+      }
+    ]
+  },
+  {
+    "year": 2024,
+    "matched": 216,
+    "bridges": 0,
+    "worseDecisions": 0,
+    "worseLoss": 0,
+    "sums": [
+      {
+        "cells": [
+          121,
+          4,
+          27,
+          64
+        ],
+        "penalty": 43,
+        "loss": 23.23148398822443
+      },
+      {
+        "cells": [
+          121,
+          4,
+          27,
+          64
+        ],
+        "penalty": 43,
+        "loss": 23.23148398822443
+      }
+    ]
+  }
+]
