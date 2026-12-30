@@ -665,3 +665,49 @@ it("separates the only unresolved side of each batch using checkpoint positions"
     expect(answer).toMatchObject({choice:value?"test_faster":"protect_access",perimeter:{lower:value?"180":"-60"}});
   }
 });
+
+it("joins quoted delimited arrivals and catches an omitted off-queue loss", () => {
+  const h = history();
+  for (const route of ["west", "east"]) {
+    const key = { process: "fit", caseId: "extra-" + route };
+    h.requests.push({ ...key, route, requestedAt: "2025-05-02T00:00:00Z", currency: "GBP", maxContribution: "200" });
+    h.results.push({ ...key, occurredAt: "2025-05-02T20:00:00Z", currency: "GBP",
+      status: route === "east" ? "delivered" : "cancelled", contribution: route === "east" ? "200" : "0" });
+  }
+  const register = source([]);
+  register.content = ["Case ID,Process,Route,Requested at,Currency,Max contribution,Note",
+    ...h.requests.map(r => [r.caseId, r.process, r.route, r.requestedAt, r.currency, r.maxContribution,
+      '"repeat, ""hold"""'].join(","))].join("\r\n");
+  const books = [source(h.work), register, source(h.results)];
+  const plan = compareJourneys(books, "GBP", [], 1).journeys;
+  const observed = compareJourneys(books, "GBP", plan, 2).journeys[0]!;
+  expect(observed.routes.map(r => [r.arrivals, r.missingTickets])).toEqual([[7, 1], [7, 1]]);
+  expect(observed).toMatchObject({ lower: "-80", upper: "-80", choice: "protect_access" });
+});
+
+it("withholds the trial when a closing export descends from the intake register", () => {
+  const h = history();
+  const register = source(h.requests), results = source(h.results);
+  results.origin.derivedFrom = [register.origin.versionId];
+  const books = [source(h.work), register, results];
+  const plan = compareJourneys(books, "GBP", [], 1).journeys;
+  const observed = compareJourneys(books, "GBP", plan, 2).journeys[0]!;
+  expect(observed.outcomes).toEqual([]);
+  expect(observed.choice).toBe("measure");
+  expect(observed.routes[0].observedContribution).toBeNull();
+});
+
+it("will not fund or reuse a closing ledger affiliated with the intake frame or a service witness", () => {
+  const {core,books,waiting,entries,initial,settings}=admissionStudy();
+  const ledger=source(books(true));
+  const inspected=compareJourneys([...core,ledger],"GBP",waiting,3,settings).journeys;
+  expect(inspected[0]?.choice).toBe("test_faster");
+  for (const origin of [entries,initial[0]!]) {
+    const family = randomUUID();
+    const linked = [...core,ledger].map(s=>s===origin || s===ledger ? {...s,families:[family]} : s);
+    const d = compareJourneys(linked,"GBP",inspected,4,{...settings,inspect:()=>{throw Error("Unnecessary read");}}).journeys[0]!;
+    expect(d.perimeter).toMatchObject({status:"inconclusive",witnesses:[ledger.origin.versionId]});
+    expect(d.choice).not.toBe("test_faster");
+    expect(d.perimeter?.read).toBeUndefined();
+  }
+});

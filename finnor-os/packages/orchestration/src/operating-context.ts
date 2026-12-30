@@ -19,6 +19,8 @@ import {
 } from "@finnor/shared-types";
 import { OperatingInteractionContextSchema } from "@finnor/policy-schema";
 import {
+  canReadEmployeeWork,
+  WorkControlAuthorizationError,
   tenantOperatingProfiles,
   tenants,
   userOperatingProfiles,
@@ -41,6 +43,7 @@ import { loadOperatingDirectoryContext } from "@finnor/read-models";
 import { buildPlanningHealthContext } from "./planning-health";
 import { listAvailableIdentityAccess } from "@finnor/security";
 import { resolvePrivateEquityDealReference } from "@finnor/private-equity/src/operational-queries";
+import { authorizeBeliefCandidateCut } from "../../private-equity/src/belief-authorization";
 import { loadEnterpriseBeliefView } from "@finnor/private-equity/src/enterprise-beliefs";
 import { executeTenantOperationalQuery } from "./operational-query-runtime";
 import { interactionBusinessRoot } from "./interaction-context";
@@ -125,6 +128,13 @@ export async function assembleOperatingContext(
   ctx: TenantContext,
   opts: AssembleOperatingContextOptions,
 ): Promise<AssembledOperatingContext> {
+  // Never hydrate an inaccessible Work, including its frozen input,
+  // delegation wording and linked entities, into the planner.
+  if (opts.workId && (ctx.employeeId || UUID.test(ctx.userId))) {
+    if (ctx.employeeId && ctx.employeeId !== ctx.userId ||
+        !await canReadEmployeeWork(ctx.tenantId, opts.workId, ctx.userId))
+      throw new WorkControlAuthorizationError();
+  }
   const assembledAt = new Date().toISOString();
   const errors: string[] = [];
   const missing: string[] = [];
@@ -327,18 +337,38 @@ export async function assembleOperatingContext(
   const interactionContext: OperatingInteractionContext | null = interactionParsed.success ? interactionParsed.data : null;
 
   let memory = emptyMemory();
-  if (opts.includeMemory) {
+  // The legacy tenant memory API cannot enforce the company, source,
+  // input or policy cut. Keep it outside portfolio planning, including
+  // raw memory returned to the caller and model-facing source labels.
+  const privateScope = vertical?.verticalKey === "private_equity" ||
+    !!interactionBusinessRoot(interactionContext ?? undefined);
+  let conversation = opts.conversationContext;
+  const checkpoint = conversation?.memory?.checkpoint;
+  if (conversation && (conversation.ownerEmployeeId !== (ctx.employeeId ?? ctx.userId) ||
+      checkpoint && (checkpoint.tenantId !== ctx.tenantId || checkpoint.ownerEmployeeId !== conversation.ownerEmployeeId ||
+        checkpoint.threadId !== conversation.thread.id))) conversation = undefined;
+  // A cached conversation can reintroduce a revoked report via any of
+  // summary, resolution, search results, personal memory or a checkpoint.
+  if (conversation && (privateScope || !vertical)) {
+    if (!vertical || ctx.role !== "owner" || ctx.userId !== ctx.employeeId ||
+        opts.workId && conversation.thread.activeWorkId !== opts.workId) conversation = undefined;
+    else {
+      try { await authorizeBeliefCandidateCut({auth:ctx}); }
+      catch { conversation = undefined; }
+    }
+  }
+  if (opts.includeMemory && !privateScope && vertical) {
     try {
       const { buildMemorySnapshot } = await import("@finnor/memory/snapshot");
       memory = await buildMemorySnapshot({
         tenantId: ctx.tenantId,
         employeeId: ctx.employeeId,
-        canonicalThreadId: opts.conversationContext?.thread.id,
+        canonicalThreadId: conversation?.thread.id,
         sessionId: opts.sessionId,
         // Phase-6 human turns use employee-owned exact history and Zep facts from
         // conversationContext. The legacy tenant-wide semantic conversation index
         // is not a safe source for private reference resolution.
-        semanticQuery: opts.includeSemanticMemory === false || opts.conversationContext ? undefined : opts.instruction,
+        semanticQuery: opts.includeSemanticMemory === false || conversation ? undefined : opts.instruction,
         semanticLimit: 5,
       });
       if (memory.shortTerm) sources.push({ kind: "SESSION", source: "session_memory", ref: opts.sessionId, asOf: assembledAt, role: "context_only" });
@@ -425,7 +455,7 @@ export async function assembleOperatingContext(
       refs.set(`${ref.entityType}:${ref.entityId}`, ref);
     }
   }
-  for (const ref of opts.conversationContext?.resolution.resolvedReferences ?? []) {
+  for (const ref of conversation?.resolution.resolvedReferences ?? []) {
     if (registeredEntityTypes.has(ref.entityType) && !isRetiredWaterCanonicalEntity(ref.entityType) && UUID.test(ref.entityId)) {
       refs.set(`${ref.entityType}:${ref.entityId}`, { entityType: ref.entityType, entityId: ref.entityId });
     }
@@ -493,8 +523,8 @@ export async function assembleOperatingContext(
     truthPrecedence: OPERATING_TRUTH_PRECEDENCE,
     interactionPrecedence: OPERATING_INTERACTION_PRECEDENCE,
     interactionContext,
-    conversationContext: opts.conversationContext ?? null,
-    personalMemory: opts.conversationContext?.personalMemories ?? [],
+    conversationContext: conversation ?? null,
+    personalMemory: conversation?.personalMemories ?? [],
     tenant: {
       id: ctx.tenantId,
       companyName: tenantRow?.name ?? null,
@@ -571,5 +601,7 @@ export async function assembleOperatingContext(
       errors: errors.map((error) => error.slice(0, 500)),
     },
   };
+  if (opts.workId && (ctx.employeeId || UUID.test(ctx.userId)) &&
+      !await canReadEmployeeWork(ctx.tenantId,opts.workId,ctx.userId)) throw new WorkControlAuthorizationError();
   return { context, memory };
 }
