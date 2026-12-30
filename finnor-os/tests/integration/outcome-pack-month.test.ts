@@ -334,10 +334,6 @@ it.skipIf(!directory)(
             await runner;
             await delay(Math.max(0, time(14.15) - Date.now()));
             abort = new AbortController();
-            const cpuStart = process.cpuUsage();
-            const startup = Number(process.env.FINNOR_MONTH_START_MS ?? Date.now());
-            expect(Number.isSafeInteger(startup)).toBe(true);
-            await delay(Math.max(0, startup - Date.now()));
             runner = startWorkers();
           }),
         );
@@ -508,7 +504,7 @@ it.skipIf(!directory)(
             facts?.checked === "verified" &&
             facts?.reads > 0 &&
             +facts.completed_at >= eligibleAt! &&
-            +facts.completed_at <= time(c.deadline) &&
+            +facts.completed_at < time(c.deadline) &&
             !facts.waits &&
             !facts.actions,
         );
