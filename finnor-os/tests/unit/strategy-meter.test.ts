@@ -68,6 +68,8 @@ it("tests a disputed billing unit before displacing the incumbent and prices the
   const before = challenge(proposal);
   expect(before.selected).toEqual(["record/service"]);
   expect(before.uncovered).toBe("112");
+  // A question may be worth checking without being worth any booked amount.
+  expect(before.proposals.find(p => p.meter)?.allocation).toBeUndefined();
   const first = chooseInvestigation("120", before.proposals, before.selected, today);
   expect(first).toMatchObject({proposal:{ projectedNet:null, meter:{ticket:"east",tested:2} }});
   // The third dispatch costs more to move than to keep. The remaining

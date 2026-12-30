@@ -199,11 +199,14 @@ export function allocateInvestigations(checked: StrategyProposal[], headroom: bi
     if (cash !== null && cash < 0n) p.objections.push("Invalid cash requirement");
     // Callers can also present a raw quote. Keep an existing inquiry
     // objection intact and never pass a missing price into arithmetic.
-    if (!p.objections.length && (cash === null || p.projectedNet === null))
+    // A disputed meter is an explicit information request. It can still
+    // be investigated, but cannot be admitted as a priced commitment.
+    if (!p.objections.length && (!p.meter || p.meter.result?.status === "consistent") &&
+        (cash === null || p.projectedNet === null))
       p.objections.push("Missing cash requirement or net estimate");
   }
   const including = new Map<StrategyProposal, bigint>();
-  const terms = facts.filter(({p}) => !p.objections.length &&
+  const terms = facts.filter(({p, cash}) => !p.objections.length && cash !== null && p.projectedNet !== null &&
     (!p.meter || p.meter.result?.status === "consistent")).sort((a, b) => keyOrder(a.p, b.p));
   const admitted = terms.map(row => row.p);
   const position = new Map(terms.map(row => [row.p, row.position]));
