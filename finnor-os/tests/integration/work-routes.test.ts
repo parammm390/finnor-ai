@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
+import { browserHttpFixture } from "../../scripts/v2/browser-http-fixture.mjs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -391,6 +392,55 @@ describe.skipIf(!available)("durable Work APIs", () => {
     await withTenant(TENANT_ID, db => db.update(users).set({ status: "active" })
       .where(eq(users.id, RECOVERY_PEER_ID)));
   });
+
+  it("withholds a signed execution response if its delivery session is revoked during projection", async () => {
+    const { workId } = await receiveWork({
+      tenantId: TENANT_ID, userId: RECOVERY_OWNER_ID, instruction: "Review private execution evidence", channel: "text",
+    });
+    const sessionId = randomUUID();
+    const http = await browserHttpFixture(undefined, TENANT_ID, RECOVERY_OWNER_ID, RECOVERY_PEER_ID, {
+      apiPort: 0, authPort: 0, secret: randomBytes(32), issuedAt: Date.now(),
+      sessions: { [RECOVERY_OWNER_ID]: sessionId, [RECOVERY_PEER_ID]: randomUUID() },
+      users: [
+        { id: RECOVERY_OWNER_ID, email: `work-route-owner-${RECOVERY_OWNER_ID}@example.test` },
+        { id: RECOVERY_PEER_ID, email: `work-route-peer-${RECOVERY_PEER_ID}@example.test` },
+      ],
+      admit() {},
+    });
+    const read = () => http.readResponse(`works/${workId}/execution`, {});
+    const gate = new pg.Client({ connectionString: DB_URL, statement_timeout: 3_000 });
+    const observer = new pg.Client({ connectionString: DB_URL, statement_timeout: 3_000 });
+    let responding: Promise<Response> | undefined;
+    try {
+      await gate.connect();
+      await observer.connect();
+      const before = await read();
+      expect(before.status).toBe(200);
+      expect(await before.json()).toHaveProperty("execution");
+      const { rows: [identity] } = await gate.query<{ pid: number }>("SELECT pg_backend_pid() AS pid");
+      if (!identity) throw new Error("Disposable lock connection PID unavailable");
+      await gate.query("BEGIN");
+      // This relation is read only after the entry access check and approval lookups.
+      await gate.query("LOCK TABLE finnor_os.communication_deliveries IN ACCESS EXCLUSIVE MODE");
+      responding = read();
+      await waitForBlockedReads(observer, identity.pid, "communication_deliveries", 1);
+      await observer.query(`INSERT INTO finnor_os.auth_delivery_sessions
+        (tenant_id,session_id,principal_id,subject,expires_at,revoked_at)
+        VALUES($1,$2,$3,$4,now()+interval '30 minutes',now())`,
+      [TENANT_ID, sessionId, RECOVERY_OWNER_ID, RECOVERY_OWNER_ID]);
+      await gate.query("COMMIT");
+      const denied = await responding;
+      expect(denied.status).toBe(403);
+      expect(denied.headers.get("cache-control")).toBe("private, no-store");
+      expect(await denied.json()).toEqual({ error: "Employee access is unavailable" });
+    } finally {
+      await gate.query("ROLLBACK").catch(() => undefined);
+      await responding?.catch(() => undefined);
+      await gate.end();
+      await observer.end();
+      await http.close();
+    }
+  }, 20_000);
 
   it("checks pending execution controls together and keeps each approval bound to its action", async () => {
     const tenantId = TENANT_ID;
