@@ -112,6 +112,8 @@ export function challengeStrategies(m: AcceptedMandate, proposals: StrategyPropo
     const reason = restriction(activityFor(p.lever, p.activity), b?.reservedDecisions, policy);
     if (reason) objections.push(reason);
     if (p.meter && restriction("capacity", b?.reservedDecisions, policy)) objections.push("Restricted capacity");
+    if (p.key.startsWith("contrast/") && restriction("other",b?.reservedDecisions,policy))
+      objections.push("Restricted operating change");
     if (p.key.startsWith("volume/") && (restriction("pricing",b?.reservedDecisions,policy) ||
         restriction("capacity",b?.reservedDecisions,policy))) objections.push("Restricted sale or capacity");
     if (p.expiresAt && Date.parse(p.expiresAt) <= +now) objections.push("Offer expired");
@@ -119,8 +121,8 @@ export function challengeStrategies(m: AcceptedMandate, proposals: StrategyPropo
       "registered reporting entity and eligible population"].includes(x))) objections.push("Incomplete mandate evidence");
     return { ...p, objections };
   });
-  // A production or volume offer can consume the whole operating book.
-  const exclusive = (p: StrategyProposal) => p.production || p.meter || p.key.startsWith("volume/");
+  // A job policy, metered, production or volume offer can consume the whole operating book.
+  const exclusive=(p: StrategyProposal)=>p.production || p.meter || p.key.startsWith("volume/") || p.key.startsWith("contrast/");
   const ordinary = checked.filter(p => !exclusive(p));
   let { selected, best } = allocateInvestigations(ordinary, headroom, m, now, gap);
   // Allocation uses positions within its input. Work and the principal's

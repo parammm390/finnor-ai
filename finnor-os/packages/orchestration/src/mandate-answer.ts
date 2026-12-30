@@ -181,7 +181,12 @@ export function answerMandate(brief: MandateBrief, topic: MandateQuestion, quest
     const name = proposal.lever.trim().toLowerCase();
     return name.length > 2 && question.toLowerCase().includes(name);
   }) : [];
+  const inquiry=r.proposals.find(option=>option.key.startsWith("contrast/"));
   const answer = () => {
+    if (inquiry && r.method && (topic==="inventions" || topic==="discovery"))
+      return r.method.content.split("\n").slice(0,2).join(" ")+" "+inquiry.experiment+
+        (r.selected.includes(inquiry.key) ? " Included in review." : " No operating change selected.")+
+        " Independent custody, adoption and profit remain unverified. Reference "+r.method.digest+"."+next;
     switch (topic) {
       case "clarify": return "Which part of this objective should I trace first? I can check a decision, a blocker or an amount.";
       case "summary": {

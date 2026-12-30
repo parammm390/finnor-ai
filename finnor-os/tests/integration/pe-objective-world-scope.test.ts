@@ -5373,6 +5373,181 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     expect((await admin.query("SELECT id FROM finnor_os.domain_actions WHERE tenant_id=$1 AND work_id=$2", [tenantId, workId])).rows).toEqual([]);
   }, 180_000);
 
+  it.each(["ordinary","volume","reserved"])("compares fixed settings and revokes a reviewed switch with its reader (%s)", async mode => {
+    const { recoverRunnableObjectives } = await import("../../packages/orchestration/src/objective-loop");
+    const bookRoot={entityType:"pe_fund" as const,
+      entityId:String((await createFund(ctx,{name:"Operating review "+randomUUID(),baseCurrency:"USD"})).row.id)};
+    const accepted = await http.request("actions", { instruction: portfolioSentence, channel: "text",
+      idempotencyKey: randomUUID(), activeContext: context(bookRoot, "businessRoot") });
+    expect(accepted.status).toBe(202);
+    const { workId,workInputId } = accepted.body;
+    const origin = (await missionRows(workId))[0].mandate;
+    await missionProfile(workInputId, {...operatingFacts(origin.period),reservedDecisions:mode==="reserved"?["pricing"]:[]},{root:bookRoot});
+    const terms=async (content:string)=>withTenant(tenantId,async db=>{
+      const {id}=await createEvidenceSourceTx(db,tenantId,
+        {sourceKey:randomUUID(),sourceType:"tenant_observation",title:"Current terms"});
+      return appendEvidenceVersionTx(db,tenantId,id,{content,
+        snapshot:{validUntil:new Date(Date.now()+3_600_000).toISOString()},
+        entityRefs:[{type:bookRoot.entityType,id:bookRoot.entityId},{type:"external_organization",id:companyId}]});
+    });
+    if (mode==="volume") await terms(JSON.stringify({process:"returns",currency:"USD",jobCount:48,
+      axis:"desk",setting:"b",atLeast:26,additionalCharge:"700"}));
+    const read = async () => (await http.read("works/"+workId)).body.work.mandateProgress;
+    const report = async (lot:number) => {
+      const single=lot===1 && mode==="ordinary";
+      const heading = "process,jobId,currency,billed,refunded,outlay,accepted,uncertainty,device,operator,leadTimeMs,setupCost,input.region,input."+(mode==="reserved"?"price":"desk");
+      const content = [heading+(single?"":",inUse"), ...Array.from({length:48},(_,i)=>
+        ["a","b"].map(desk=>[mode==="reserved"?"pricing":"returns",lot+"."+i+(single ? desk : ""),"USD",desk==="a"?100:133,
+          desk==="a"?0:22,40+(lot*i)%17,true,1,"book"+lot,"team"+lot,5000,15,i,desk,
+          ...(single ? [] : [desk==="a"])].join(","))).flat()].join("\n");
+      await withTenant(tenantId,async db=>{
+        const {id}=await createEvidenceSourceTx(db,tenantId,
+          {sourceKey:randomUUID(),sourceType:"tenant_observation",title:"Invoices"});
+        await appendEvidenceVersionTx(db,tenantId,id,{content,
+          snapshot:{validUntil:new Date(Date.now()+3_600_000).toISOString()},
+          entityRefs:[{type:bookRoot.entityType,id:bookRoot.entityId},{type:"external_organization",id:companyId}]});
+      });
+      if (lot>1) await Promise.all([recoverRunnableObjectives(tenantId),recoverRunnableObjectives(tenantId)]);
+      await driveMission(workId);
+      return read();
+    };
+    const opening=await report(1);
+    if (mode==="ordinary") expect(opening.method?.content).toContain("Selection bias");
+    if (mode==="volume") expect(opening.method?.content).toContain("700");
+    expect(opening.selected).toEqual([]);
+    expect((await report(2)).selected).toEqual([]);
+    const outcome=await report(3);
+    const quote=outcome.proposals.find((p:{key:string})=>p.key.startsWith("contrast/"));
+    if (mode==="reserved") {
+      expect(quote).toBeUndefined();
+      expect(outcome.selected).toEqual([]);
+      expect((await admin.query("SELECT 1 FROM finnor_os.work_mandate_attempts WHERE tenant_id=$1 AND work_id=$2 AND proposal_key LIKE 'contrast/%'",[tenantId,workId])).rowCount).toBe(0);
+      return;
+    }
+    expect(quote.projectedNet).toBe(mode==="volume" ? "165" : "354");
+    expect(outcome.selected).toEqual([quote.key]);
+    const deny=randomUUID();
+    await admin.query(`INSERT INTO finnor_os.role_authority_grants(id,tenant_id,role_id,capability,resource_type,effect,max_risk,approval_required)
+      VALUES($1,$2,$3,'query:evidence_source','evidence_source','deny','high',false)`,[deny,tenantId,roleId]);
+    try {
+      const restricted=await read();
+      expect(restricted.selected).toEqual([]);
+      expect(restricted.method).toBeUndefined();
+      expect(JSON.stringify(restricted)).not.toContain(quote.key);
+      expect(restricted.measures.netProfit).toBeNull();
+      await record("invoice-switch",{opening,outcome,restricted,jobs:await missionJobs(workId)});
+    } finally {
+      await admin.query("DELETE FROM finnor_os.role_authority_grants WHERE tenant_id=$1 AND id=$2",[tenantId,deny]);
+    }
+    if (mode==="ordinary") {
+      await terms("An additional account settlement is outstanding.");
+      expect((await read()).selected).toEqual([]);
+      await recoverRunnableObjectives(tenantId);
+      await driveMission(workId);
+      expect((await read()).selected).toEqual([]);
+    }
+  },120_000);
+
+  it.each([true,false,"conflicting","declined","repeated"] as const)("discovers operating contrasts from a closed job ledger with current use recorded = %s", async (known) => {
+    const { recoverRunnableObjectives } = await import("../../packages/orchestration/src/objective-loop");
+    const bookRoot={entityType:"pe_fund" as const,
+      entityId:String((await createFund(ctx,{name:"Operating review "+randomUUID(),baseCurrency:"USD"})).row.id)};
+    const accepted = await http.request("actions", { instruction: portfolioSentence, channel: "text",
+      idempotencyKey: randomUUID(), activeContext: context(bookRoot, "businessRoot") });
+    expect(accepted.status, JSON.stringify(accepted.body)).toBe(202);
+    const { workId, workInputId, threadId } = accepted.body;
+    const origin = (await missionRows(workId))[0].mandate;
+    const pending=known==="declined" ? await withTenant(tenantId,async db=>{
+      const {id}=await createEvidenceSourceTx(db,tenantId,
+        {sourceType:"tenant_observation",sourceKey:randomUUID(),title:"Pending quote"});
+      return [{key:"unready",activity:"capacity",lever:"Change equipment",exposure:"materials",contribution:"0",
+        cost:"19",cashRequired:"19",evidence:"evidence_source:"+id}];
+    }) : [];
+    await missionProfile(workInputId, operatingFacts(origin.period), { root:bookRoot, opportunities: [
+      ...pending, { key: "standing", lever: "Renew contract", exposure: "shop", activity: "procurement", contribution: "200",
+        cost: "20", cashRequired: "20", evidence: "Renewal terms" }] });
+    const path = "works/" + workId;
+    const read = async () => (await http.read(path)).body.work.mandateProgress;
+    const write = (station: string, lot: number, sign = 1, sourceId?: string) => withTenant(tenantId, async db => {
+      const id = sourceId ?? (await createEvidenceSourceTx(db, tenantId,
+        { sourceType: "tenant_observation", sourceKey: randomUUID(), title: "Closed jobs" })).id;
+      const jobs = Array.from({ length: 48 }, (_, i) => {
+        const x = 3 + i % 6;
+        const y = x + (i % 4 < 2 ? 1 : -1);
+        const charge = 170 + i + (i * lot % 7);
+        const shift = known==="repeated" || lot===1 ? 0 : lot===2 ? -1 : 1;
+        return [0, 1].map(k => ({ process: "finishing", jobId: "lot" + lot + "." + i,
+          inputs: { jaw: x, pitch: y, press: k ? "c" : "d" }, ...(known && {inUse:k===0}), cost: String(charge - k * sign * (x < y ? 27+shift : -31-shift)),
+          currency: "USD", accepted: true, uncertainty: "1", device: station, operator: "staff." + station,
+          setupCost: "15", leadTimeMs: 60000 }));
+      }).flat();
+      const json=JSON.stringify(jobs);
+      const content=known==="conflicting" && lot===3 ? json.replace('"cost":','"cost":"0","cost":') : json;
+      return appendEvidenceVersionTx(db, tenantId, id, { content,
+        snapshot: { validTo: new Date(Date.now() + 7_200_000).toISOString() },
+        entityRefs: [{ type: bookRoot.entityType, id: bookRoot.entityId }, { type: "external_organization", id: companyId }] });
+    });
+    const firstSource = await write("desk", 1);
+    await driveMission(workId);
+    const first = await read();
+    const ask = async () => http.request("actions", { threadId, instruction: "What are we inventing?", channel: "text",
+      idempotencyKey: randomUUID(), activeContext: context(bookRoot, "businessRoot") });
+    const opening = await ask();
+    await record("job-first", { first, opening, rows: await missionRows(workId), firstSource, jobs: await missionJobs(workId) });
+    expect(first.selected).toEqual(["record/standing"]);
+    expect(first.method?.content).toContain("pitch");
+    expect(first.method.content).toContain("575");
+    expect(opening.status).toBe(201);
+    expect(opening.body.answer.spokenSummary).toContain("pitch");
+    const step = async () => {
+      await recoverRunnableObjectives(tenantId);
+      await driveMission(workId);
+      return read();
+    };
+    await write("desk", 2);
+    const checked = await step();
+    await record("job-first-check", {checked});
+    expect(checked.method.content).toContain("First comparison");
+    expect(checked.selected).toEqual(["record/standing"]);
+    const witness = await write("independent",3);
+    const final = await step();
+    const spoken = await ask();
+    await record("job-result", {final,spoken, rows:await missionRows(workId),jobs:await missionJobs(workId)});
+    expect(final.selected).toHaveLength(1);
+    if (known==="conflicting") {
+      expect(final.selected).toEqual(["record/standing"]);
+      expect(final.proposals.some((p:{key:string})=>p.key.startsWith("contrast/"))).toBe(false);
+      expect(final.decisionRead?.proposalKey ?? "").not.toMatch(/^contrast\//);
+      expect(spoken.body.answer.spokenSummary).not.toContain("537");
+      expect(final.measures).toMatchObject({netProfit:null,collectedCash:null});
+      expect((await admin.query("SELECT id FROM finnor_os.domain_actions WHERE tenant_id=$1 AND work_id=$2", [tenantId,workId])).rows).toEqual([]);
+      return;
+    }
+    if (!known || known==="repeated") {
+      expect(final.selected).toEqual(["record/standing"]);
+      expect(final.proposals.find((p: {key:string})=>p.key.startsWith("contrast/")).projectedNet).toBeNull();
+      expect(final.decisionRead?.proposalKey ?? "").not.toMatch(/^contrast\//);
+      expect(final.measures).toMatchObject({netProfit:null,collectedCash:null});
+      expect((await admin.query("SELECT id FROM finnor_os.domain_actions WHERE tenant_id=$1 AND work_id=$2", [tenantId,workId])).rows).toEqual([]);
+      return;
+    }
+    expect(final.selected[0]).toMatch(/^contrast\//);
+    expect(final.decisionRead.proposalKey).toBe(final.selected[0]);
+    expect(final.proposals.find((p: {key:string})=>p.key===final.selected[0]).projectedNet).toBe("537");
+    expect(spoken.body.answer.spokenSummary).toContain("537");
+    expect(final.measures).toMatchObject({netProfit:null,collectedCash:null});
+    expect(final.mandate.workInputId).toBe(workInputId);
+    expect((await http.read(path,"other")).status).toBe(404);
+    await write("independent",3,-1,witness.sourceId);
+    const withdrawn = await read();
+    expect(withdrawn.selected).toEqual([]);
+    expect(withdrawn.method).toBeUndefined();
+    const corrected = await step();
+    await record("job-correction",{corrected,spoken:await ask(),jobs:await missionJobs(workId)});
+    expect(corrected.selected).toEqual(["record/standing"]);
+    expect((await admin.query("SELECT id FROM finnor_os.domain_actions WHERE tenant_id=$1 AND work_id=$2", [tenantId,workId])).rows).toEqual([]);
+  }, 120_000);
+
   it.each(["actions", "objectives"])("learns a conditional cost reduction and withdraws it on conflicting originals via %s", async entry => {
     const instruction = "Increase incremental net profit by USD 80000 over the next twelve months while preserving liquidity.";
     if (entry === "actions" && process.env.FINNOR_MOUNTED_OPERATING_STUDY === "1") {
