@@ -575,6 +575,7 @@ const paths = {
   },
   "/api/private-equity/ic/learning": {
     get: { security: secured, parameters: [
+      { name: "view", in: "query", required: false, schema: { type: "string", enum: ["fund"] }, description: "Recheck all authorized portfolio models. Cannot be combined with other options." },
       { name: "asOf", in: "query", required: false, schema: { type: "string", format: "date-time" }, description: "UTC knowledge cut with six fractional digits" },
       { name: "decision", in: "query", required: false, schema: { type: "string", format: "uuid" }, description: "Inspect the original basis within the specified cut" },
     ], responses: { "200": { description: "Owner-only capital review or verified decision-time revisions" },

@@ -106,7 +106,9 @@ export function verifyCanonicalAllocation(problem:CanonicalAllocationProblem,sel
  * witnesses, never constraints, exact objectives or infeasibility reasons. */
 export function prepareCanonicalAllocationSubsetEvaluator(problem:CanonicalAllocationProblem) {
   const prepared=prepare(structuredClone(problem));
-  return {preparationCount:1 as const,check:(selectedPolicyIds:string[])=>{
+  return {preparationCount:1 as const,
+    inspect:(selectedPolicyIds:string[])=>immutableControl(evaluate(prepared,selectedPolicyIds)),
+    check:(selectedPolicyIds:string[])=>{
     const {feasible,objective,reasons}=evaluate(prepared,selectedPolicyIds,false);
     return {feasible,objective,reasons};
   }};

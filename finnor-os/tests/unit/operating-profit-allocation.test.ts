@@ -6,6 +6,7 @@
  * uses another entity/currency/kind; missing funding/safety floor passes; the
  * MILP producer omits a cash row enforced by the independent exact checker.
  */
+import { stressFund } from '../../packages/private-equity/src/capital-learning/fund';
 import type { SelectionBasis, SelectionGrant, SelectionSnapshot, SelectionV1 } from '../../packages/shared-types/src/selection-v1';
 import type { AllocationResource } from '../../packages/shared-types/src/allocation';
 import { compareMandatePermissions, produceMandateAllocation, certifyMandateSelection, verifyMandateSelection } from '../../packages/epistemic-runtime/src/mandate-allocation';
@@ -57,6 +58,29 @@ function resealResource(p: any, change: (r: any) => void) {
   p.snapshotDigest = epistemicHash({ resources: p.resources, outstanding: p.outstanding }); return seal(p);
 }
 describe('operating-profit cash allocation correspondence', () => {
+  it('rechecks no new investment and exposes a zero-buffer commitment failing a simultaneous cut', async () => {
+    const p = await problem({amount:'750'}), selected = [p.policies[0].ref.id];
+    const comparison = stressFund(p, selected);
+    expect(comparison.state).toBe('CHECKED');
+    if (comparison.state !== 'CHECKED') throw new Error('No complete ranking');
+    expect(comparison.checked).toBe(2);
+    expect(comparison.original?.binding).toMatchObject({unit:'USD', used:'700', maximum:'700', margin:'0'});
+    expect(comparison.stress[0]?.originalSurvives).toBe(true);
+    expect(comparison.stress[1]?.originalSurvives).toBe(false);
+    expect(comparison.noNewPolicy?.selected).toEqual([]);
+    expect(comparison.stress[1]?.best?.selected).toEqual([]);
+    expect(comparison.executionAuthorityGranted).toBe(false);
+    expect(stressFund(p,selected,0).state).toBe('LIMIT');
+  });
+  it('preserves the exact cent at the simultaneous liquidity boundary', async () => {
+    for (const [amount,passes] of [['925',true],['924.99',false]] as const) {
+      const p = await problem({amount});
+      const comparison = stressFund(p,[p.policies[0].ref.id]);
+      if (comparison.state !== 'CHECKED') throw new Error('No complete ranking');
+      // (925 - 50) * 0.8 pays 700. A one-cent cut to cash breaks it.
+      expect(comparison.stress.find(x => x.bps === 2000)?.originalSurvives).toBe(passes);
+    }
+  });
   it('refuses an immediate expense that only later income could pay', async () => {
     const input = profitInput({ actions: ['smart'] }); input.problem.actions[0].cost = 70;
     const result = await synthesizeContingentControl(input);

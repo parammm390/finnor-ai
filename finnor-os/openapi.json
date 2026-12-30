@@ -39795,6 +39795,18 @@
         ],
         "parameters": [
           {
+            "name": "view",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "fund"
+              ]
+            },
+            "description": "Recheck all authorized portfolio models. Cannot be combined with other options."
+          },
+          {
             "name": "asOf",
             "in": "query",
             "required": false,
