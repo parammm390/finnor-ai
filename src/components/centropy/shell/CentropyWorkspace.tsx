@@ -1,13 +1,13 @@
 "use client"
 
 import Link from "next/link"
-import { asksForDeals, musicSearchTerm, workspaceHelp } from "../../../../finnor-os/packages/shared-types/src/workspace-questions"
+import { asksForCapitalReview, asksForDeals, musicSearchTerm, workspaceHelp } from "../../../../finnor-os/packages/shared-types/src/workspace-questions"
 import { DealPicker } from "../bots/DealPicker"
 import { IcParticipantWorkspace } from "../canvas/IcParticipantWorkspace"
 import { useBrowserPreferences } from "../controls/browser-preferences"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
-import { ArrowDown, ArrowRight, BriefcaseBusiness, ClipboardCheck, Files, ListChecks, LockKeyhole, Plus, X } from "lucide-react"
+import { ChartNoAxesCombined, ArrowDown, ArrowRight, BriefcaseBusiness, ClipboardCheck, Files, ListChecks, LockKeyhole, Plus, X } from "lucide-react"
 import { useCentropyAuth } from "@/components/centropy/lib/centropy-auth"
 import { usePrivateRequestScope } from "@/components/centropy/lib/use-private-request-scope"
 import { centropyDownload, centropyGet, centropyPost, CentropyApiError } from "@/components/centropy/lib/api"
@@ -252,6 +252,8 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
   const [workDetails, setWorkDetails] = useState<{ key: string; open: boolean } | null>(null)
   const settingsArea = viewChoice(searchParams, "settings", ["", ...settingsAreas], "")
   const [pickedLabel, setPickedLabel] = useState<{ id: string; label: string } | null>(null)
+  const [capitalReviewKey, setCapitalReviewKey] = useState<string | null>(null)
+  useEffect(() => { setCapitalReviewKey(null) }, [selectionKey])
   const [dealPickerKey, setDealPickerKey] = useState<string | null>(null)
   useEffect(() => {
     if (dealPickerKey !== null && dealPickerKey !== selectionKey) setDealPickerKey(null)
@@ -626,6 +628,11 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
 
   async function submit(instruction: string, channel: "text" | "voice", selectedModel: ModelSelection = modelSelection, submitted = draft): Promise<boolean> {
     if (awaitingSend) return false
+    if (!redirecting && !draftBot && !threadBot && asksForCapitalReview(instruction)) {
+      if (submitted.text.trim() === instruction.trim()) acceptSend(draftKey, submitted, draftKey)
+      setCapitalReviewKey(selectionKey)
+      return true
+    }
     const turn = parseDealTurn(instruction, closing && canvasRoot?.entityId === closing.dealId ? "closing" : "standalone")
     if (!redirecting && turn && !turn.reference && canvasRoot?.entityType !== "pe_deal") {
       setDealPickerKey(selectionKey)
@@ -1125,6 +1132,7 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
           {!draft.text && !sending && !openTool && <div className="ct-starters" role="group" aria-label="Start with a question">
             <button type="button" onClick={() => startDealQuestion("What is the closing readiness for this deal?")}><ClipboardCheck />Check closing readiness</button>
             <button type="button" onClick={() => startDealQuestion("Check closing readiness and prepare a memo and a deck.")}><Files />Draft a memo and deck</button>
+            <button type="button" onClick={() => setCapitalReviewKey(selectionKey)}><ChartNoAxesCombined />Review capital decisions</button>
             <button type="button" onClick={() => startDealQuestion("Show the open diligence requests for this deal.")}><ListChecks />Review open requests</button>
           </div>}
         </div>
@@ -1328,8 +1336,11 @@ function CentropyWorkspaceContent({ renderers }: { renderers: WorkspaceRenderers
         </>}
       </main> : null}
     </div>}
+    {capitalReviewKey === selectionKey ? <Suspense fallback={<p role="status">Opening capital review…</p>}><CapitalReview onClose={() => setCapitalReviewKey(null)} /></Suspense> : null}
     {dealPickerKey === selectionKey ? <DealPicker onClose={() => setDealPickerKey(null)} onSelect={chooseDeal} /> : null}
     {settingsArea && dealPickerKey !== selectionKey ? <Suspense fallback={<p role="status">Opening Settings…</p>}><SettingsDialog browser={browserSettings} area={settingsArea} onClose={() => { interaction.clearRecordGroup("settings:"); changeView({ settings: null }, "replace") }} onChanged={() => { setCanvasRefresh((value) => value + 1); setRefreshToken((value) => value + 1) }} /></Suspense> : null}
 
   </WorkspaceFrame>
 }
+
+const CapitalReview = lazy(() => import("../pe/CapitalReview").then(module => ({ default: module.CapitalReview })))

@@ -34,6 +34,10 @@ export function musicSearchTerm(text: string) {
   return match[1]!.trim();
 }
 
+export function asksForCapitalReview(text: string) {
+  return /^(?:what (?:have we learned|did we learn) from (?:our|the) last 100 decisions(?: that should (?:fundamentally )?change how we deploy our next (?:billion dollars|\$1 ?b(?:illion)?))?|(?:show|review) (?:our|the) last 100 (?:investment )?decisions)$/.test(normalize(text));
+}
+
 export function asksForDeals(text: string) {
   return /^(?:(?:which|what) deals (?:do (?:i|we|you) have|can i (?:see|access)|are (?:available|in (?:this|my|our) workspace))|(?:show|list)(?: me)? (?:all )?(?:(?:my|our|the|available) )?deals)$/.test(normalize(text));
 }

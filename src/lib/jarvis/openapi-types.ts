@@ -1,4 +1,4 @@
-// Generated from finnor-os/openapi.json, SHA-256 fddd98dcddd01a17304d44b59b2334b49ca60df72796ae51789a0aaab089fd5b.
+// Generated from finnor-os/openapi.json, SHA-256 f857cca4bdcf317d897c5383c06bb84c7abc9843430f694e702e0913bca0af92.
 export interface paths {
     "/api/interventions/assess-pywhy": {
         parameters: {
@@ -5512,6 +5512,51 @@ export interface paths {
                 };
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/private-equity/ic/learning": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: {
+                    /** @description UTC knowledge cut with six fractional digits */
+                    asOf?: string;
+                    /** @description Inspect the original basis within the specified cut */
+                    decision?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Owner-only capital review or verified decision-time revisions */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Case or evidence unavailable */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;

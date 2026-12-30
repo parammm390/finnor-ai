@@ -1,3 +1,6 @@
+import { readReview } from "../../packages/private-equity/src/capital-learning/review";
+import { inspectBasis } from "../../packages/private-equity/src/capital-learning/ledger";
+import { recordOutcome } from "../../packages/private-equity/src/digital-twin";
 import { prepareIcArtifactPacket, readIcArtifactPacketQueue } from "../../packages/private-equity/src/ic-artifact-packet";
 import { resolve } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -1387,7 +1390,7 @@ describe.skipIf(!available)("P5 governed PE Investment Committee runtime", () =>
       rationale: "Finalized from the exact pinned policy, membership, Memo, Run, Questions, Votes, Dissent and Conditions.",
       idempotencyKey: finalizationKey,
       forecast: {
-        horizon: new Date(Date.now() + 86_400_000).toISOString(), currency: "USD", benchmark: "Matched sector",
+        horizon: new Date(Date.now() + 3_000).toISOString(), currency: "USD", benchmark: "Matched sector",
         probabilityTargetBeatsBenchmark: 0.65, expectedTargetReturnBps: 800, lowReturnBps: -400, highReturnBps: 1600,
         regime: "stress" as const, risk: "pricing" as const, thesis: "Repricing at renewal",
         competingExplanation: "Temporary sector demand", criticalAssumption: "Low churn",
@@ -1426,6 +1429,42 @@ describe.skipIf(!available)("P5 governed PE Investment Committee runtime", () =>
     expect(proof.decisionProof?.decisionReceiptId).toBe(finalized.receiptId);
     expect(proof.dissents).toHaveLength(1);
   }, 120_000);
+
+  it("scores only a committed target observation and replays the original knowledge cut", async () => {
+    const before = await readReview(ctxA);
+    const original = before.decisions.find(d => d.id === finalDecisionId)!;
+    expect(original.forecast?.probabilityTargetBeatsBenchmark).toBe(0.65);
+    expect(original.observation.state).not.toBe("OBSERVED");
+    const basis = await inspectBasis(ctxA, original.id, before.cut);
+    expect(basis.pins.some(b => b.kind === "pe_investment_case" && b.valid)).toBe(true);
+    await expect(inspectBasis(context(tenantB, ownerB), original.id, before.cut)).rejects.toMatchObject({ code: "IC_CASE_NOT_FOUND" });
+    await expect(readReview({ auth: { ...ctxA.auth, role: "participant" } })).rejects.toMatchObject({ code: "IC_CASE_NOT_FOUND" });
+    const due = new Date(original.forecast!.horizon);
+    await new Promise(resolve => setTimeout(resolve, Math.max(0, due.getTime()-Date.now()+20)));
+    const source = randomUUID(), version = randomUUID();
+    await admin.query(`INSERT INTO finnor_os.evidence_sources(id,scope,tenant_id,source_key,source_type,title)
+      VALUES ($1,'tenant',$2,$3,'document','Matched sector return')`, [source, tenantA, source]);
+    await admin.query(`INSERT INTO finnor_os.evidence_source_versions
+        (id,source_id,scope,tenant_id,version_number,content_hash,content,snapshot,as_of,retrieved_at)
+        VALUES ($1,$2,'tenant',$3,1,$4,'Target +3%, sector +4%','{}',$5,$5)`,
+      [version, source, tenantA, "b".repeat(64), due]);
+    const append = () => recordOutcome(ctxA, {
+      subjectType: "external_organization", subjectId: targetA, decisionId: finalDecisionId,
+      outcomeType: "capital.target-return.v1", description: "Matched sector return", observedAt: new Date(),
+      validFrom: due, evidence: { evidenceSourceId: source, evidenceVersionId: version },
+      observedValue: { benchmark: "Matched sector", currency: "USD", targetReturnBps: 300, benchmarkReturnBps: 400 },
+    });
+    await append();
+    const matched = await readReview(ctxA);
+    expect(matched.decisions.find(d => d.id === original.id)?.observation).toMatchObject({
+      state: "OBSERVED", hit: 0, excess: -100, evidenceVersion: version,
+    });
+    expect(matched.audit.scores.A?.brier).toBeCloseTo(0.4225);
+    expect((await readReview(ctxA, before.cut)).digest).toBe(before.digest);
+    await append();
+    expect((await readReview(ctxA)).decisions.find(d => d.id === original.id)?.observation.state).toBe("CONFLICT");
+    expect((await readReview(ctxA, matched.cut)).digest).toBe(matched.digest);
+  }, 30_000);
 
   it("enforces RLS, immutable Vote history, authenticated DB identity, and metadata-only events", async () => {
     expect((await tenantQuery(tenantB, ownerB,
