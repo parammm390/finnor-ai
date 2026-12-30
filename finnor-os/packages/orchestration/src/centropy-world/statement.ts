@@ -31,7 +31,7 @@ const at = (r: Entry) => Date.parse("billedAt" in r ? r.billedAt : "returnedAt" 
 const kind = (r: Entry) => "billedAt" in r ? "invoice" : "returnedAt" in r ? "credit" :
   "paidAt" in r ? "receipt" : "closedAt" in r ? "close" : "exception";
 
-export type Review = { origin: Origin; versions: string[]; topics: string[]; disputed: boolean };
+export type Review = { origin: Origin; versions: string[]; topics: string[]; disputed: boolean; recheckAt?: number };
 export function isStatement(row: object) {
   return "invoiceLineId" in row || "exceptionAt" in row || "billedAt" in row ||
     "paymentId" in row || "returnId" in row;

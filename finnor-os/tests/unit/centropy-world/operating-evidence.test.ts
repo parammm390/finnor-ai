@@ -68,7 +68,10 @@ it("uses separate benchmark failures, costs, rights and time, without selecting 
   const trials = offers.map((o,i) => ({...key,capability:o.capability,method:o.method,benchmarkAt:at(7),
     trials:o.requiredTrials,failures:i?"0":"3"}));
   const costs = source(offers,"vendor"), independent = source(trials,"lab");
-  const checked = review([costs,independent]);
+  const checked = review([independent,costs]);
+  expect(checked.reviews[0]?.origin.versionId).toBe(costs.origin.versionId);
+  expect(checked.reviews[0]?.recheckAt).toBe(Date.parse(at(29))-3000);
+  expect(checked.summary).toContain("Cost row 2 had 0 failed trials");
   expect(checked.summary).toContain("USD 36 over 100 trials");
   expect(checked.summary).toContain("change the apparent preference");
   expect(review([costs,source(trials,"vendor")]).summary).toContain("unsupported");

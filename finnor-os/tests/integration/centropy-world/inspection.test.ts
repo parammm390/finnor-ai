@@ -91,7 +91,8 @@ it.skipIf(!database)("rechecks an off-page correction, targeted reply and revoca
       return appendEvidenceVersionTx(db,tenantId,id,{content, snapshot:options.snapshot, asOf:options.asOf,
         entityRefs:[{type:root.entityType,id:root.entityId},{type:"external_organization",id:companyId}]});
     },userId);
-    const tickets = [], outcomes = [], requests = ["Process,Case ID,Route,Requested at,Max contribution,Currency"];
+    const outcomes: {process:string; caseId:string; currency:string; status:string; contribution:string; occurredAt:string}[] = [];
+    const tickets = [], requests = ["Process,Case ID,Route,Requested at,Max contribution,Currency"];
     const roster = new Set<string>();
     for (const day of ["2025-04-01","2025-04-02"]) for (const n of [0,1]) for (const route of ["A","B"]) {
       const key = { process:"fulfil",caseId:day+"-"+route+n };

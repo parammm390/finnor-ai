@@ -66,7 +66,7 @@ export function capacityReview(books: Raw[], terms: Economics, family: Related) 
 // Compare whole implementation options over a common horizon, including
 // failed runs. Do not extrapolate from a tiny demonstration to a larger load.
 export function technologyReview(books: Raw[], terms: Economics, family: Related) {
-  type Offer = { row: z.infer<typeof costing>; origin: Origin };
+  type Offer = { row: z.infer<typeof costing>; origin: Origin; position: number };
   type Result = { row: z.infer<typeof benchmark>; origin: Origin };
   const quotes = new Map<string,Offer>(), results = new Map<string,Result>();
   const gap = () => report(books, ["Technical comparison unsupported",
@@ -80,32 +80,42 @@ export function technologyReview(books: Raw[], terms: Economics, family: Related
     capability = row.capability;
     if ("measuredAt" in row) {
       if (quotes.has(row.method) || Date.parse(row.measuredAt) > Date.parse(origin.asOf)) return gap();
-      quotes.set(row.method, {row,origin});
+      const position = book.positions.get(raw);
+      if (position === undefined) return gap();
+      quotes.set(row.method, {row,origin,position});
     } else {
       if (results.has(row.method) || Date.parse(row.benchmarkAt) > Date.parse(origin.asOf)) return gap();
       results.set(row.method, {row,origin});
     }
   }
-  const feasible: { base: bigint; total: bigint; failures: string }[] = [];
+  const feasible: { base: bigint; total: bigint; failures: string; offer: Offer; latest: number }[] = [];
   const trials = new Set<string>();
   const shared = new Set([...quotes.values()].map(q => family(q.origin)));
   if (quotes.size < 2 || quotes.size !== results.size) return gap();
-  for (const {row,origin} of quotes.values()) {
+  for (const offer of quotes.values()) {
+    const {row,origin} = offer;
     const result = results.get(row.method);
     if (!result || shared.has(family(result.origin)) || result.origin.sourceId === origin.sourceId ||
         result.row.trials !== row.requiredTrials || row.requiredTrials === "0" ||
         BigInt(result.row.failures) > BigInt(result.row.trials)) return gap();
     trials.add(row.requiredTrials);
-    if (Date.parse(row.rightsUntil) < Date.parse(row.through) || terms.now + Number(row.integrationMs) >= Date.parse(row.through)) continue;
+    const latest = Date.parse(row.through) - Number(row.integrationMs);
+    if (Date.parse(row.rightsUntil) < Date.parse(row.through) || terms.now >= latest) continue;
     const base = fixed(row.price) + fixed(row.integrationCost) + fixed(row.runningCost);
-    feasible.push({ base, total: base + BigInt(result.row.failures) * fixed(row.failureCost), failures: result.row.failures });
+    feasible.push({ offer, latest, base, total: base + BigInt(result.row.failures) * fixed(row.failureCost), failures: result.row.failures });
   }
   if (trials.size !== 1 || !feasible.length) return gap();
   feasible.sort((a,b) => a.total < b.total ? -1 : a.total > b.total ? 1 : 0);
   const least = feasible[0]!, tie = feasible[1]?.total === least.total;
-  return report(books, [feasible.length + " of " + quotes.size + " methods fit stated rights and integration time",
+  const finding = report(books, [feasible.length + " of " + quotes.size + " methods fit stated rights and integration time",
     "Lowest cost including failures " + terms.currency + " " + decimal(least.total) + " over " + [...trials][0] + " trials",
-    tie ? "No unique cost leader" : least.failures + " failed trials for the lowest total cost method",
+    tie ? "No unique cost leader" : "Cost row " + least.offer.position + " had " + least.failures +
+      " failed trials and requires " + least.offer.row.integrationMs + " ms to integrate",
     feasible.some(x => x.base < least.base) ? "Failure costs change the apparent preference. Independently verify licensing" :
       "Recheck benchmark transfer, licensing and deployment risk"], false);
+  // Reference the quote by position in the authorized original. Do not
+  // reproduce source-supplied method names as trusted instructions.
+  finding.origin = least.offer.origin;
+  finding.recheckAt = Math.min(...feasible.map(x => x.latest));
+  return finding;
 }

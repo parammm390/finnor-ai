@@ -461,6 +461,7 @@ export async function recallMissionEvidenceTx(client: PoolClient, ctx: TenantCon
     draw: recordSplit ? () => randomInt(2) === 1 : undefined,
   });
   for (const review of reviews) {
+    if (review.recheckAt !== undefined) next = Math.min(next,review.recheckAt);
     for (const version of review.versions) used.add(version);
     const { sourceId, versionId, contentHash } = review.origin;
     research.push({ sourceId, versionId, contentHash, topics: review.topics });
