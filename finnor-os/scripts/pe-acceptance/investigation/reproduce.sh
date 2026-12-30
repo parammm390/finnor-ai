@@ -35,3 +35,7 @@ for mode in followup parity; do
 done
 node "$here/audit.mjs" "$out"
 python3 "$here/challenge.py" "$key" "$out/synthetic.json"
+for record in audit.json synthetic.json regressions.csv cv.json followup-cv.json parity-cv.json; do
+  cmp "$here/results/$record" "$out/$record"
+done
+printf 'Replicated the scored cohorts, prior model selections, regression ledger and signed stress checks.\n'

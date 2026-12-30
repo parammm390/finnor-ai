@@ -71,3 +71,18 @@ node "$p/audit.mjs" "$d"
 ```
 
 For a genuine prospective comparison, an independent custodian must freeze the accessible source versions, outcomes, fully loaded budgets, scoring policy and decision horizon before either arm begins. Lock the analysts' recommendations and reasons before unmasking subsequent cash, covenant, deal and exit records. Have independent reviewers score source support and actionability without seeing outcomes or arm identity. Keep abstentions, declined opportunities and unresolved cases visible. Do not use the 124 reserved issuers for development.
+
+## Offline review by an independent analyst
+
+An evaluator can generate an isolated form from the 529 signed inputs. Only the six amounts per case are inserted into the HTML. The form has no networking, models, CIKs, case hashes, issuer names or labels. Public financial figures can still be recognizable. Use only the form in a reviewer session. Keep the underlying evaluation directory, outcome files, code and other reviews with the custodian.
+
+```sh
+python3 "$p/review.py" form "$d" ../test-results/cash-review.html
+python3 "$p/review.py" score "$d" "$RETURNED_REVIEW"
+```
+
+Record a probability or abstention, the strongest challenge and a specific reversal test for each case. Export the recorded answers before closing the browser. Resume from the file if needed. The scoring command is for the custodian after all reviews are closed. It reports unanswered, abstained, missing and scored counts separately. Wall time in an editable file is unverified. The file digest identifies the received record but does not prove independence, authorship or submission time. No outside human scores were collected in this run.
+
+## Regression gate
+
+The last step of the reproduction script compares all deterministic audit results, model selections, signed synthetic outcomes and the complete regression ledger with the checked-in results. A mismatch stops the run for examination. Changing a comparison rule requires separate review. Passing a rerun provides evidence of reproducibility only.

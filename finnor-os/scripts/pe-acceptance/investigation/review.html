@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>FINNOR • Independent cash review</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#192f30;background:#eff2ee;font:15px/1.48 system-ui,sans-serif}
+header,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{background:#102f30;padding:19px max(5vw,18px);color:#f8fbf8}
+header strong{font-size:18px;letter-spacing:3px}header span{color:#a3d6c4}
+main{max-width:1090px;padding:30px 24px;margin:auto}
+h1,h2,p{margin:0 0 15px}h1{font:400 clamp(29px,4vw,42px)/1.12 Georgia,serif;max-width:730px;letter-spacing:-.8px}
+h2{font:500 22px Georgia,serif}small,.sub{color:#496866;font-size:13px}
+b.tag{font:600 12px system-ui;letter-spacing:1.5px;color:#266355;text-transform:uppercase}
+article{display:grid;grid-template-columns:1fr 1fr;gap:22px;margin-top:12px}
+section,form{padding:24px;background:white;border:1px solid #d2dcda;border-radius:12px;align-self:start}
+table{width:100%;border-collapse:collapse;margin:2px 0 20px}th,td{padding:11px 0;text-align:left;border-bottom:1px solid #e4eae8;font-weight:400}
+td{text-align:right;font:600 15px ui-monospace,monospace;letter-spacing:-.4px}
+label{display:block;font-weight:550;font-size:14px;margin-bottom:12px}
+textarea,input[type=number]{display:block;resize:vertical;width:100%;border:1px solid #9aafab;background:#f9fbf9;border-radius:6px;font:inherit;font-weight:400;margin-top:5px;padding:9px}
+input[type=number]{max-width:128px}input[type=checkbox]{accent-color:#236352}
+button,.load{font:600 14px system-ui;border:1px solid #b6c8c2;padding:10px 16px;border-radius:7px;background:transparent;color:inherit;cursor:pointer;margin:0}
+button.primary{background:#145748;color:white;border-color:#145748}
+button:hover,.load:hover{background:#dae7e3;color:#112f2b}
+button:disabled{opacity:.45;cursor:default}
+.notice{border-left:3px solid #cc9048;background:#fdf8ef;padding:11px 14px;margin:10px 0 0;font-size:13px}
+footer{margin-top:18px}progress{accent-color:#145748;height:9px;width:140px}
+:focus-visible{outline:3px solid #489c96;outline-offset:2px}
+#message{min-height:24px;font-size:14px;font-weight:550;padding-top:6px}
+#fail{color:#9c3322}
+@media(max-width:760px){article{grid-template-columns:1fr}main{padding:20px 14px}section,form{padding:16px}td,th{font-size:13px}header{padding:14px}progress{width:80px}}
+</style></head>
+<body>
+<header><strong>FINNOR</strong><span>Independent review &nbsp; / &nbsp; Operating cash</span></header>
+<main>
+<div class="row"><b class="tag" id="position"></b><div><span id="count"></span> &nbsp; <progress aria-label="Reviewed cases" id="meter"></progress></div></div>
+<h1>Will operating cash flow turn out negative next year?</h1>
+<p class="sub">Use the six figures below. Record your own view without looking up the issuer or discussing it with other reviewers.</p>
+<article>
+<section><h2>Annual statement</h2>
+<p class="sub">Year ended December 31, 2017 · Filed by March 31, 2018<br>Consolidated amounts in whole USD</p>
+<table aria-label="Financial inputs"><tbody id="facts"></tbody></table>
+<b class="tag">Screening rule</b>
+<p>Flag for follow-up at a probability of 20% or higher. A missed event costs four penalty units and a false alert costs one. These units have no assumed dollar value.</p>
+<p class="notice">The event is negative operating cash for 2018 in a qualifying annual filing. A missing filing stays unscored. This exercise does not measure investment returns.</p>
+</section>
+<form id="entry"><h2>Your assessment</h2>
+<div class="row"><label>Probability (%)<input id="percent" type="number" min="0" max="100" step="any" required></label>
+<label><input type="checkbox" id="skip"> Insufficient evidence</label></div>
+<label>What most challenges your view?<textarea id="challenge" rows="2" maxlength="2000" required></textarea></label>
+<label>Which specific evidence would change it?<textarea id="reverse" rows="2" maxlength="2000" required></textarea></label>
+<div class="row"><button id="back" type="button">Previous</button><button id="save" class="primary">Record and continue</button></div>
+<div id="message" role="status"></div></form>
+</article>
+<footer><div class="row"><span class="sub">Offline only. Export before closing to keep your recorded answers.</span><div class="row"><button id="resume">Resume from file</button><input id="file" type="file" accept=".json" hidden><button id="export" disabled>Export review</button></div></div>
+<p id="fail" role="alert"></p>
+<small>Recorded time includes pauses while the case is open. Responses can be revised before submission. Keep issuer identities, outcomes, model scores and other reviewers’ answers separate until all reviews are closed.</small></footer>
+</main>
+<script>
+"use strict";
+const data=/*FROZEN_FACTS*/[],get=id=>document.getElementById(id),version="cash-review-2018-v1";
+const names=["Net income","Operating cash flow","Current assets","Current liabilities","Total assets","Total liabilities"];
+const fmt=new Intl.NumberFormat("en-US",{maximumFractionDigits:0});
+let pos=0,answers={},start=0;
+const input=get("percent"),skip=get("skip");
+function render(note=""){
+ const n=Object.keys(answers).length,old=answers[pos];
+ get("position").textContent="Case "+String(pos+1).padStart(3,"0")+" / "+data.length;
+ get("count").textContent=n+" recorded";
+ get("meter").max=data.length;get("meter").value=n;get("export").disabled=!n;
+ get("back").disabled=pos===0;get("save").textContent=pos+1===data.length?"Record case":"Record and continue";
+ get("facts").replaceChildren();
+ data[pos].forEach((value,i)=>{
+   const row=get("facts").insertRow(),h=document.createElement("th");h.scope="row";h.textContent=names[i];row.append(h);
+   row.insertCell().textContent=fmt.format(BigInt(value));
+ });
+ skip.checked=old?.probability===null;input.disabled=skip.checked;
+ input.value=old?.probability==null?"":Number((old.probability*100).toPrecision(12));
+ get("challenge").value=old?.challenge??"";get("reverse").value=old?.reverse??"";
+ get("message").textContent=note;get("fail").textContent="";start=performance.now();
+}
+skip.onchange=()=>{input.disabled=skip.checked};
+get("back").onclick=()=>{if(pos>0){pos--;render()}};
+get("entry").onsubmit=e=>{
+ e.preventDefault();
+ const challenge=get("challenge").value.trim(),reverse=get("reverse").value.trim();
+ if(!challenge||!reverse){get("fail").textContent="Please record both reasons.";return}
+ answers[pos]={probability:skip.checked?null:Number(input.value)/100,challenge,reverse,
+ elapsedSeconds:(answers[pos]?.elapsedSeconds??0)+(performance.now()-start)/1000};
+ const last=pos===data.length-1;if(!last)pos++;
+ render(last?"Recorded. Export to save your review.":"Previous case recorded.");
+ window.scrollTo(0,0);
+};
+get("export").onclick=()=>{
+ const a=document.createElement("a"),url=URL.createObjectURL(new Blob([JSON.stringify({version,answers})],{type:"application/json"}));
+ a.href=url;a.download="cash-review-"+Object.keys(answers).length+".json";a.click();setTimeout(()=>URL.revokeObjectURL(url),10000);
+};
+get("resume").onclick=()=>get("file").click();
+get("file").onchange=async e=>{
+ try{
+ const f=e.target.files[0];if(!f)return;if(f.size>12000000)throw Error();
+ const doc=JSON.parse(await f.text());
+ if(doc.version!==version||!doc.answers||Array.isArray(doc.answers)||!Object.keys(doc.answers).length)throw Error();
+ for(const [id,a] of Object.entries(doc.answers)){
+ if(!/^(0|[1-9]\d*)$/.test(id)||Number(id)>=data.length||!a||typeof a!=="object"||Object.keys(a).length!==4||
+ !(a.probability===null||Number.isFinite(a.probability)&&a.probability>=0&&a.probability<=1)||
+ !Number.isFinite(a.elapsedSeconds)||a.elapsedSeconds<0||
+ ![a.reverse,a.challenge].every(v=>typeof v==="string"&&v.trim()&&v.length<=2000))throw Error();
+ }
+ if(Object.keys(answers).length&&!confirm("Replace the answers in this window with the selected file?"))return;
+ answers=doc.answers;pos=data.findIndex((_,i)=>!answers[i]);if(pos<0)pos=data.length-1;render("Review restored.");
+ }catch{get("fail").textContent="Unable to read a review from this form."}finally{e.target.value=""}
+};
+if(data.length)render();else get("fail").textContent="Build the form with review.py first.";
+</script></body></html>
