@@ -108,30 +108,59 @@ function hasFailure(value: unknown): boolean {
   return true;
 }
 
-function rows(values: unknown[]): Record<string, unknown>[] {
-  return values.map(record).filter((value): value is Record<string, unknown> => value !== null);
+// Build only the indexes needed by this decision. Query-only plans and
+// active leases should not traverse unrelated provider payloads.
+function firstBy(values: unknown[], field: string) {
+  let index: Map<string, Record<string, unknown>> | undefined;
+  return (id: string) => {
+    if (!index) {
+      index = new Map();
+      for (const value of values) {
+        const row = record(value);
+        const key = text(row?.[field]);
+        // Preserve the first matching record, including a failed receipt.
+        if (row && key && !index.has(key)) index.set(key, row);
+      }
+    }
+    return index.get(id);
+  };
 }
 
-function nodeSteps(steps: PlanProgressStep[], nodeId: string): PlanProgressStep[] {
-  return steps.filter((step) => step.planNodeId === nodeId)
-    .sort((left, right) => (right.attemptNumber ?? 1) - (left.attemptNumber ?? 1) || right.stepNumber - left.stepNumber || right.id.localeCompare(left.id));
+function indexInspection(input: PlanProgressInspection) {
+  let events: Map<string, Set<string | null>> | undefined;
+  return {
+    action: firstBy(input.actions, "id"),
+    effect: firstBy(input.businessEffects, "domainActionId"),
+    receipt: firstBy(input.receipts, "domainActionId"),
+    wait: firstBy(input.eventWaits, "objectiveStepId"),
+    hasEvent(actionId: string, eventType: string | null) {
+      if (!events) {
+        events = new Map();
+        for (const value of input.integrationEvents) {
+          const row = record(value);
+          const id = text(row?.domainActionId);
+          if (!id) continue;
+          const types = events.get(id) ?? new Set<string | null>();
+          types.add(text(row?.eventType));
+          events.set(id, types);
+        }
+      }
+      return eventType ? events.get(actionId)?.has(eventType) === true : events.has(actionId);
+    },
+  };
 }
 
-function attemptNumber(steps: PlanProgressStep[]): number {
-  return Math.max(0, ...steps.map((step) => step.attemptNumber ?? 1));
-}
-
-function actionRecord(actionId: string, inspection: PlanProgressInspection): Record<string, unknown> | null {
-  return rows(inspection.actions).find((item) => text(item.id) === actionId) ?? null;
-}
-
-function effectRecord(actionId: string, inspection: PlanProgressInspection): Record<string, unknown> | null {
-  return rows(inspection.businessEffects).find((item) => text(item.domainActionId) === actionId) ?? null;
-}
-
-function receiptSatisfied(actionId: string, inspection: PlanProgressInspection): boolean {
-  const receipt = rows(inspection.receipts).find((item) => text(item.domainActionId) === actionId);
-  return Boolean(receipt?.finalizedAt && !hasFailure(receipt.failure));
+function latestByNode(steps: PlanProgressStep[]) {
+  const latest = new Map<string, PlanProgressStep>();
+  for (const step of steps) {
+    if (step.planNodeId === null) continue;
+    const previous = latest.get(step.planNodeId);
+    if (!previous || ((step.attemptNumber ?? 1) - (previous.attemptNumber ?? 1)
+      || step.stepNumber - previous.stepNumber || step.id.localeCompare(previous.id)) > 0) {
+      latest.set(step.planNodeId, step);
+    }
+  }
+  return latest;
 }
 
 function parseVerification(step: PlanProgressStep): VerificationResult | null {
@@ -140,10 +169,8 @@ function parseVerification(step: PlanProgressStep): VerificationResult | null {
   return candidate as unknown as VerificationResult;
 }
 
-function observe(node: PlanNode, steps: PlanProgressStep[], inspection: PlanProgressInspection, now: Date): PlanNodeObservation {
-  const history = nodeSteps(steps, node.id);
-  const latest = history[0];
-  const attempts = attemptNumber(history);
+function observe(node: PlanNode, latest: PlanProgressStep | undefined, inspection: ReturnType<typeof indexInspection>, now: Date): PlanNodeObservation {
+  const attempts = latest ? Math.max(0, latest.attemptNumber ?? 1) : 0;
   if (!latest) return { nodeId: node.id, state: "pending", attemptNumber: 0 };
   if (latest.completedAt === null) {
     const claimUntil = latest.claimUntil ? new Date(latest.claimUntil) : null;
@@ -164,7 +191,7 @@ function observe(node: PlanNode, steps: PlanProgressStep[], inspection: PlanProg
       : { nodeId: node.id, state: "failed", cause: "failure", reason: "The query attempt completed without an Operational Query execution receipt.", stepId: latest.id, attemptNumber: attempts };
   }
   if (node.kind === "wait") {
-    const wait = rows(inspection.eventWaits).find((item) => text(item.objectiveStepId) === latest.id);
+    const wait = inspection.wait(latest.id);
     const status = text(wait?.status);
     if (status === "satisfied") return { nodeId: node.id, state: "satisfied", stepId: latest.id, attemptNumber: attempts, verification };
     if (status === "waiting") return { nodeId: node.id, state: "waiting", reason: "The exact durable event correlation is unresolved.", stepId: latest.id, attemptNumber: attempts };
@@ -176,7 +203,7 @@ function observe(node: PlanNode, steps: PlanProgressStep[], inspection: PlanProg
       : { nodeId: node.id, state: "failed", cause: "observation", reason: "The completion check did not produce VERIFIED objective truth.", stepId: latest.id, attemptNumber: attempts, verification };
   }
   if (!latest.domainActionId) return { nodeId: node.id, state: "failed", cause: "stale", reason: "The action attempt has no deterministic DomainAction.", stepId: latest.id, attemptNumber: attempts };
-  const action = actionRecord(latest.domainActionId, inspection);
+  const action = inspection.action(latest.domainActionId);
   const status = text(action?.status);
   if (!action) return { nodeId: node.id, state: "failed", cause: "stale", reason: "The attempt's DomainAction is absent from canonical Work state.", stepId: latest.id, attemptNumber: attempts };
   if (["pending", "approved", "executing", "needs_human_review", "blocked_integration_unavailable"].includes(status ?? "")) {
@@ -184,16 +211,17 @@ function observe(node: PlanNode, steps: PlanProgressStep[], inspection: PlanProg
   }
   if (["failed", "rejected"].includes(status ?? "")) return { nodeId: node.id, state: "failed", cause: "failure", reason: `The DomainAction ended in ${status}.`, stepId: latest.id, attemptNumber: attempts };
   if (status !== "completed") return { nodeId: node.id, state: "unknown", cause: "unknown_outcome", reason: `The DomainAction has unexpected state ${status ?? "unknown"}.`, stepId: latest.id, attemptNumber: attempts };
-  const effect = effectRecord(latest.domainActionId, inspection);
+  const effect = inspection.effect(latest.domainActionId);
   const effectStatus = text(effect?.status);
   if (node.observation.source === "decision_receipt") {
-    return receiptSatisfied(latest.domainActionId, inspection)
+    const receipt = inspection.receipt(latest.domainActionId);
+    return receipt?.finalizedAt && !hasFailure(receipt.failure)
       ? { nodeId: node.id, state: "satisfied", stepId: latest.id, attemptNumber: attempts, verification }
       : { nodeId: node.id, state: "failed", cause: "observation", reason: "The expected finalized DecisionReceipt is absent.", stepId: latest.id, attemptNumber: attempts };
   }
   if (node.observation.source === "integration_event") {
     const eventType = text(node.observation.assertion.eventType);
-    const matched = rows(inspection.integrationEvents).some((event) => text(event.domainActionId) === latest.domainActionId && (!eventType || text(event.eventType) === eventType));
+    const matched = inspection.hasEvent(latest.domainActionId, eventType);
     return matched
       ? { nodeId: node.id, state: "satisfied", stepId: latest.id, attemptNumber: attempts, verification }
       : { nodeId: node.id, state: "failed", cause: "observation", reason: "The exact integration-event observation is absent.", stepId: latest.id, attemptNumber: attempts };
@@ -270,6 +298,8 @@ export function resolvePlanFrontier(graph: PlanGraph, steps: PlanProgressStep[],
       historicalBySemanticHash.set(evidence.nodeSemanticHash, evidence);
     }
   }
+  const latest = latestByNode(steps);
+  const sources = indexInspection(inspection);
   const observations = graph.nodes.map((node) => {
     const historical = node.kind === "action" && node.irreversible
       ? historicalBySemanticHash.get(node.semanticHash)
@@ -293,10 +323,10 @@ export function resolvePlanFrontier(graph: PlanGraph, steps: PlanProgressStep[],
       verification: null,
       historicalEffect: historical,
     };
-    return observe(node, steps, inspection, now);
+    return observe(node, latest.get(node.id), sources, now);
   });
   if (!limits.planActive || !limits.workExecutable) return { state: "recovery", ready: [], nodeId: null, cause: "stale", recovery: "replan", reason: "The PlanRevision or Work is no longer executable.", observations };
-  const ambiguous = graph.nodes.map((node) => ({ node, observation: observations.find((item) => item.nodeId === node.id)! }))
+  const ambiguous = graph.nodes.map((node, index) => ({ node, observation: observations[index]! }))
     .filter((entry) => entry.observation.state === "unknown" || entry.observation.cause === "unknown_outcome")
     .sort((left, right) => left.node.semanticHash.localeCompare(right.node.semanticHash))[0];
   if (limits.cancelled) return ambiguous
@@ -356,8 +386,8 @@ export function resolvePlanFrontier(graph: PlanGraph, steps: PlanProgressStep[],
     const keys = resourceKeys(node);
     if (keys.some((key) => occupied.has(key))) { deferred.push({ nodeId: node.id, reason: "resource conflict with an earlier deterministic frontier member" }); continue; }
     for (const key of keys) occupied.add(key);
-    const history = nodeSteps(steps, node.id);
-    ready.push({ node, attemptNumber: attemptNumber(history) + 1, recoveryParentStepId: history[0]?.id ?? null, resourceKeys: keys, reservation: { kind: node.kind, estimatedCostMicros: nodeCost } });
+    const prior = latest.get(node.id);
+    ready.push({ node, attemptNumber: (prior ? Math.max(0, prior.attemptNumber ?? 1) : 0) + 1, recoveryParentStepId: prior?.id ?? null, resourceKeys: keys, reservation: { kind: node.kind, estimatedCostMicros: nodeCost } });
     attempts -= 1;
     if (node.kind === "action") actions -= 1;
     if (node.kind === "query") queries -= 1;
