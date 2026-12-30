@@ -63,6 +63,12 @@ export const Proposal = z.object({
   activity: MissionActivity.optional(), key, lever: key, experiment: key, exposure: key,
   production: ProductionComparison.optional(),
   meter: MeterComparison.optional(),
+  deliveryTest: z.strictObject({
+    version: z.literal(1), sourceId: uuid, sourceVersion: uuid, contentHash: digest,
+    program: z.array(z.tuple([z.int().min(1).max(96), z.int().min(1).max(255)])).min(1).max(3),
+    reviewedParent: z.string().regex(/^sha256:[a-f0-9]{64}$/).optional(),
+    trials: z.int().positive().max(8), probes: z.int().nonnegative().max(2048),
+  }).optional(),
   estimate: z.object({ contribution: Amount, incrementalCost: Amount }).strict().optional(),
   projectedNet: Amount.nullable(), cashRequired: Amount.nullable(),
   source: key, objections: z.array(key).max(16),

@@ -160,7 +160,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "sha256": "16cb895f49dc4315ce76557bcafdaeadf26db91a3ba8b3dbd2009def27006142"
+      "sha256": "8a4f7d908b0764de8cd05701dab1f9dcdd7ff41f46c6278fd8e9250784293665"
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-cut.ts",
@@ -272,7 +272,7 @@ export default {
     },
     {
       "path": "finnor-os/openapi.json",
-      "sha256": "60e2acbde4da59f7b4fd36c341979b760de17ad5b0bab514afbae236cfed97c4"
+      "sha256": "3c0e3bb357fa0571d91eff503dab97586f44f2ad1a2ab5b09b74a3b061726f1a"
     },
     {
       "path": "finnor-os/docs/authz-matrix.md",
@@ -292,11 +292,11 @@ export default {
     },
     {
       "path": "src/lib/centropy/openapi-types.ts",
-      "sha256": "abc17c257b4397f4da509ca409f1b8e5834714271d22131fa1730b30559ed522"
+      "sha256": "65a45a54afe4cacfbff1159660b5df42a6dc0392135e7c3bb9a689090567577e"
     },
     {
       "path": "src/lib/jarvis/openapi-types.ts",
-      "sha256": "abc17c257b4397f4da509ca409f1b8e5834714271d22131fa1730b30559ed522"
+      "sha256": "65a45a54afe4cacfbff1159660b5df42a6dc0392135e7c3bb9a689090567577e"
     },
     {
       "path": "src/lib/centropy/capability-manifest.generated.json",
@@ -304,7 +304,7 @@ export default {
     },
     {
       "path": "docs/centropy/capability-coverage.json",
-      "sha256": "0c32c22fe0802dd750252ff6ca53785d7ba59b1c6dfa52fec6e2c7560ba51fab"
+      "sha256": "742c7fbf076005008b3936f8ae2f2fbcbcab78524b7dc0926a7b02614a67ae48"
     },
     {
       "path": "finnor-os/scripts/postx/y5/build-installed.mjs",
@@ -7112,11 +7112,11 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-progress.ts",
-      "sha256": "6181a2369c4f7277a17ddd84a7e6d065f730b5fba0645d765f3b653f0a5055d6"
+      "sha256": "9f6fe00f89c8b163e24515f23ad85343588bb2cc738b0d80f1ed01dbc167ea8d"
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-research.ts",
-      "sha256": "c3b4385e0d9597de8507c7aecc5f1929f0b7fed22b0b4cf00c4776d5538c89c6"
+      "sha256": "3bfa641ae9c827d9b0290ca1b6c530bb382519a0a028affd9e9ca90ef8675f69"
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-strategy.ts",
@@ -7132,11 +7132,11 @@ export default {
     },
     {
       "path": "finnor-os/packages/shared-types/src/mandate-v1.ts",
-      "sha256": "fb3b3393341e532d9f0feba0f12e9d40654e1a66d7c8aa688bdcb8cc66c295b8"
+      "sha256": "269ac1dd67cc8ff81bf77044f504299f85a63cf5c95bb119e01e58721433d681"
     },
     {
       "path": "finnor-os/packages/shared-types/src/mission-ports.ts",
-      "sha256": "3ab34760e9a23cd2a41001bd53ba566930b2bcf6ab2970b71aebc6f39be16f14"
+      "sha256": "0c04fc0552394d1c881f9e0482c3d6a4d7aba311cdf662756a72092cc87b964f"
     },
     {
       "path": "src/components/centropy/thread/MandateProgress.tsx",
@@ -7152,7 +7152,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-answer.ts",
-      "sha256": "ad310a5b74e4fac7b93ae81309f7c944265249bc9b47a82da994252a6779f271"
+      "sha256": "8643bc9cdc1caf01e88678e15c84ea76b20989b36644478f479435d6871dc3ab"
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-conversation.ts",
@@ -7204,7 +7204,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-operating-research.ts",
-      "sha256": "d3b863b2741dd7c5773fe2b3cbc906fece3fe1f28b04b45873c78abe4c003abc"
+      "sha256": "c5da39a2f65da11b1c225d2402622a79ae19e0e604f1430ef4ae8a8e35e57b62"
     },
     {
       "path": "finnor-os/packages/orchestration/src/operating-experiment.ts",
@@ -7220,7 +7220,19 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/transfer-measurement.ts",
-      "sha256": "ea27c11b30e2cba8f98efe18a589c443b684bc78d7d3d6bc216be20467d4d301"
+      "sha256": "2cb6c1829640a14423ff06c6b4916972826256e0ae9256578e77d0fd2f649805"
+    },
+    {
+      "path": "finnor-os/packages/capability-evolution/src/residual-program.ts",
+      "sha256": "15332043feb8962f2e91f616171428ac676ab73ba37508ccf0268eefe71e8aab"
+    },
+    {
+      "path": "finnor-os/packages/capability-evolution/src/residual-verifier.ts",
+      "sha256": "54231b27781c5f6609f24ca70f1f6239047b053ff3d39b061a1fb99f47f9855f"
+    },
+    {
+      "path": "finnor-os/packages/orchestration/src/residual-study.ts",
+      "sha256": "0a1b298d4709d78a15d2cb7b272a1105a315b1b690bcc0d0aa786d4dd60c696d"
     },
     {
       "path": "finnor-os/packages/orchestration/src/active-measurement.ts",
@@ -7291,5 +7303,5 @@ export default {
       "sha256": "95e85b38da46e53e7e3a66831f1aec1f28a4258bb004066dea379ab1bbba82b6"
     }
   ],
-  "sourceDigest": "7869786efd574039c9f3d2216776485e95f6292aa159224d5c94094e3d097b43"
+  "sourceDigest": "aa716eb409fec36e3b4f9feb907f4108f50f11948727c48d264a7fadd56009e2"
 } as const;

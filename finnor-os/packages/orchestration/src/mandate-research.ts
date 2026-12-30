@@ -445,6 +445,7 @@ async function recallPricingTx(client: PoolClient, ctx: TenantContext, m: Accept
           coalesce(bool_and(x.time_refs IS NOT DISTINCT FROM '[]'::jsonb),true) AS undated
         FROM finnor_os.evidence_chunks x WHERE x.tenant_id=v.tenant_id
           AND x.source_id=v.source_id AND x.version_id=v.id
+        HAVING count(*)>0
       ) scope`,
     [m.tenantId, allowed.map(r => r.source_id), allowed.map(r => r.version_id), allowed.map(r => r.content_hash),
       Boolean(canPrice), m.basis?.companyId ?? null, JSON.stringify([{ type: m.root.entityType, id: m.root.entityId }])]);

@@ -170,6 +170,13 @@ export function answerMandate(brief: MandateBrief, topic: MandateQuestion, quest
   const meter = metered?.meter;
   const ruledOut = meter?.result?.status === "consistent" && meter.predictions.some(x => x.units !== meter.result?.units);
   const p = selected[0] ?? metered ?? r.proposals[0];
+  const delivery = selected.find(option => option.deliveryTest);
+  const finding = delivery?.deliveryTest && r.method ?
+    "The original encoding lost on at least half the pilot. A reversible " +
+    delivery.deliveryTest.program.length + "-pass filter cleared two local checks against the cheaper of plain and compressed delivery." +
+    " Estimated net savings under the supplied tariff are " + money(r, delivery.projectedNet) +
+    ". Receiver support, full operating costs and realized earnings remain unverified. Source " +
+    delivery.deliveryTest.sourceVersion + ". " : "";
   const named = topic === "decisions" ? r.proposals.filter(proposal => {
     const name = proposal.lever.trim().toLowerCase();
     return name.length > 2 && question.toLowerCase().includes(name);
@@ -207,7 +214,7 @@ export function answerMandate(brief: MandateBrief, topic: MandateQuestion, quest
         (d ? "Check " + d.missing + " against " + d.source.replaceAll("_", " ") + " by " + d.expiresAt + ". Owner " + d.ownerId + "." : "") +
         (r.policy?.frozen.length ? " Restricted · " + r.policy.frozen.join(", ") + "." : "") +
         (r.unknowns.length > 1 ? " Also unresolved · " + r.unknowns.filter(x => x !== d?.missing).slice(0,2).join(", ") + "." : "") + next;
-      case "discovery": return (read ? read.observed + " Source " + read.executionId + ". " : "") +
+      case "discovery": return finding + (read ? read.observed + " Source " + read.executionId + ". " : "") +
         (read?.pricing ? "Break-even requires " + read.pricing.breakEvenRealizationBps / 100 + "% of estimated uplift. " + read.pricing.nextEvidence + " " : "") +
         (meter ? "Tested " + meter.formulas + " rules against " + meter.bills + " prior invoices. " +
           (meter.result?.status === "consistent" ? "The matching quantity supports a comparison only. " : "") :
@@ -218,7 +225,7 @@ export function answerMandate(brief: MandateBrief, topic: MandateQuestion, quest
         const exchange = selected.find(proposal => proposal.production?.exchange)?.production?.exchange;
         if (exchange) {
           const d = exchange.directPayment, risk = exchange.diligence;
-          if (exchange.releases) return (exchange.releases.some(v=>v.at)
+          if (exchange.releases) return finding + (exchange.releases.some(v=>v.at)
             ? "Review separate exchanges with " + exchange.releases.length + " suppliers starting " + exchange.at +
               ". Secure every agreement before dispatch. Require custody of every invoice before the first release."
             : "Review a single release across " + exchange.releases.length +
@@ -232,12 +239,12 @@ export function answerMandate(brief: MandateBrief, topic: MandateQuestion, quest
               " only against simultaneous release for " + exchange.batch + ".";
           const boundary = exchange.stage === "check" ? " Unpriced ceiling only. Spend nothing."
             : exchange.substitutes ? " An alternative set can replace a blocked claim before agreement. Choose only one set." : "";
-          return "Test a simultaneous exchange on " + exchange.term + ". " + route +
+          return finding + "Test a simultaneous exchange on " + exchange.term + ". " + route +
             " Conditional net " + money(r, exchange.conditionalNet) + " versus " + money(r, exchange.versus) +
             (risk ? ". If rejected, " + money(r,risk.onFailure) + ". Weighted estimate " + money(r,risk.expectedNet) : "") +
             "." + boundary + " Terms and permission remain unverified." + next;
         }
-        return (r.method ? "Draft " + r.method.file + " v" + r.method.version + " · " + r.method.digest :
+        return finding + (r.method ? "Draft " + r.method.file + " v" + r.method.version + " · " + r.method.digest :
         "No current invention artifact") + ". Constraint · " + block + ". " +
         (p ? "Hypothesis · " + p.lever + ". Test · " + p.experiment + " Source " + p.source + "." : "No recorded test design.") +
         " No replicated result is established.";

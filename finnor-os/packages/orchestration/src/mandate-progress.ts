@@ -89,6 +89,7 @@ async function recordsTx(client: PoolClient, ctx: TenantContext, root: PeWorldRo
     delete profile.obligationStatement;
     delete profile.distributionStatement;
     delete profile.opportunities;
+    delete profile.deliveryReview;
   }
   if (profile.capacity) {
     const ids = profile.capacity.requests.map(r => r.buyer);
@@ -154,6 +155,15 @@ export async function recordMissionEvidence(ctx: TenantContext, workId: string, 
     if (!same(records.profile, profile)) throw new WorkControlAuthorizationError();
     if (resolveMandate(m, profile, records.fund).conflict)
       throw new WorkTransitionConflictError("Evidence conflicts with the accepted mandate.");
+    if (profile.deliveryReview && !replay) {
+      const { mandate } = resolveMandate(m, profile, records.fund);
+      if (!await canReadOperatingWorldTx(client, ctx)) throw new WorkControlAuthorizationError();
+      const bound = await operatingCutTx(client, ctx, mandate, operatingSources(profile), {
+        admitting: true,
+        review: profile.deliveryReview, sequence, generation: expectedRevision, authority: records.authority, policy: head.current.policy,
+      });
+      if (!bound.some(study => study.parent)) throw new WorkControlAuthorizationError();
+    }
     return { workId, workInputId: m.workInputId, sequence, duplicate: replay };
   }, ctx.userId);
 }
@@ -264,10 +274,12 @@ export async function inspectMissionTx(client: PoolClient, ctx: TenantContext, h
   const source = finance?.source ?? null;
   const logs = operatingSources(profile);
   const worldAllowed = readable && (!logs.length || await canReadOperatingWorldTx(client, ctx));
-  const studies = worldAllowed && !conflict ? await operatingCutTx(client, ctx, mandate, logs) : [];
+  const review = sequence > 0 ? profile?.deliveryReview : undefined;
+  const studies = worldAllowed && !conflict ? await operatingCutTx(client, ctx, mandate, logs,
+    review && { review, sequence, generation: head.generation, authority, policy: head.policy }) : [];
   const sources: OperatingSource[] = [];
   const { research, fieldEvidence: evidence, statements } = readable
-    ? await recallMissionEvidenceTx(client, ctx, mandate, head, conflict ? null : profile, recordSplit, sources, logs.flatMap(s => s.ids))
+    ? await recallMissionEvidenceTx(client, ctx, mandate, head, conflict ? null : profile, recordSplit, sources, [...logs.flatMap(s => s.ids), ...(review ? [review.sourceId] : [])])
     : { research: [], fieldEvidence: undefined };
   // Clock-only changes in a role assignment have no grant-revision event.
   // Carry the earlier boundary into the same durable review timer.

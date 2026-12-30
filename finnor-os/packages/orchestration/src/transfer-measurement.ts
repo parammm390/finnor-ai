@@ -79,7 +79,7 @@ export function prepareTransfers(input: unknown) {
     const minimum = (i: number) => conversionCharge + byteCharge * minimumGzipBytes(items[i]!.bytes);
     const order = stage === 0 ? items.map(({ bytes }, index) =>
       ({ index, score: modelSurplus(bytes, byteCharge, conversionCharge) })).sort((a, b) => a.score - b.score) : [];
-    return { frame, meter, minimum, order };
+    return { frame, meter, minimum, order, original: (i: number) => items[i]!.bytes };
   });
   // One actual measurement per equal-mass rank stratum. Membership
   // depends on no paid outcome. All verification rows remain untouched.
@@ -101,6 +101,27 @@ export function prepareTransfers(input: unknown) {
 }
 
 export type Transfers = NonNullable<ReturnType<typeof prepareTransfers>>;
+
+// Reviewer only. Neither the donor examples nor the set of block hashes
+// travel with the program. Reject a renamed original and common aligned
+// copies with small edits. This cannot establish statistical independence.
+export function separateArchives(previous: Transfers, incoming: Transfers) {
+  const ids = new Set(previous.panels.flatMap(p => p.frame.cases.map(c => c.id)));
+  const chunks = new Set<string>();
+  function blocks(bytes: Buffer) {
+    const pieces = [];
+    for (let i = 0; i + 32 <= bytes.length; i += 32)
+      pieces.push(createHash("sha256").update(bytes.subarray(i, i + 32)).digest("hex"));
+    return pieces;
+  }
+  for (const p of previous.panels) for (const i of p.frame.cases.keys())
+    for (const key of blocks(p.original(i))) chunks.add(key);
+  return incoming.panels.every(p => p.frame.cases.every((r,i) => {
+    if (ids.has(r.id)) return false;
+    const keys = blocks(p.original(i));
+    return keys.length < 4 || keys.filter(k => chunks.has(k)).length * 3 < keys.length * 2;
+  }));
+}
 
 export function measurePanel(plan: Transfers, stage: number) {
   const panel = plan.panels[stage];
