@@ -117,7 +117,10 @@ export function runActiveTest(test: OperatingTest, validation: ProbeCut, replica
         const amount = lower(pair, frame.error);
         const gain = BigInt(repeat ? Math.min(0, amount) : amount);
         if (!active) {
-          rival += gain - BigInt(original.control - panel.floors[index]! - 2 * frame.error);
+          // The direction of advantage reverses off-route. A duplicate loss
+          // cannot buy a win for avoiding a switch, and gains still count.
+          const rivalGain = repeat ? BigInt(Math.max(0,amount)) : gain;
+          rival += rivalGain - BigInt(original.control - panel.floors[index]! - 2 * frame.error);
           safe &&= pair.intact;
           continue;
         }

@@ -1,3 +1,4 @@
+import { stageResearchReviews } from "./centropy-lab/watch";
 import { and, asc, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import {
   agentProfileRevisions,
@@ -42,6 +43,7 @@ export interface WorkforceLearningDigestResult {
 export async function generateWorkforceLearningProposals(tenantId: string, windowDays = 90): Promise<WorkforceLearningDigestResult> {
   const since = new Date(Date.now() - windowDays * 86_400_000);
   return withTenant(tenantId, async (db) => {
+    if (process.env.FINNOR_LAB_WATCH) await stageResearchReviews(db,tenantId,Date.now());
     const rawRows = await db.select().from(learningObservations).where(and(
       eq(learningObservations.tenantId, tenantId),
       eq(learningObservations.verified, true),
