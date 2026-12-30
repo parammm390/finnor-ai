@@ -4883,6 +4883,74 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     }
   }, 210_000);
 
+  it("allocates randomized contacts by incremental contribution and retracts on correction", async () => {
+    const { recoverRunnableObjectives } = await import("../../packages/orchestration/src/objective-loop");
+    const accepted = await http.request("actions", { instruction: portfolioSentence,
+      activeContext: context(fund, "businessRoot"), channel: "text", idempotencyKey: randomUUID() });
+    expect(accepted.status, JSON.stringify(accepted.body)).toBe(202);
+    const { workId, workInputId } = accepted.body;
+    const origin = (await missionRows(workId))[0].mandate;
+    const path = "works/" + workId;
+    const terms = { unit: "USD", offers: ["weekday", "weekend"], capacity: 30000, lower: 0, upper: 1000,
+      days: 28, outcome: { basis: "contribution", contactCost: 1, fixedCost: 10000 } };
+    const source = () => withTenant(tenantId, db => createEvidenceSourceTx(db, tenantId,
+      { sourceType: "tenant_observation", sourceKey: randomUUID(), title: "Contact study" }));
+    const ids = [(await source()).id, (await source()).id, (await source()).id];
+    const write = async (index: number, historyVersion?: string, amend = false) => withTenant(tenantId, async db => {
+      const stage = ["history", "validation", "replication"][index]!;
+      const n = 10000 + index * 1000;
+      const cell = (key: string, means: number[]) => ({ key, arms: means.map(v => ({ n, total: n * v })) });
+      const measurements = { kind: "parallel-randomized", cohort: stage, population: n * 6,
+        cells: [cell("frequent", [800,820,790]), cell("rare", [100,110,amend ? 20 : 650])] };
+      const content = JSON.stringify({ schema: "finnor.randomized-offers.v1", workInputId, opportunity: "trial", stage, terms, measurements });
+      return appendEvidenceVersionTx(db, tenantId, ids[index]!, { content,
+        snapshot: { usableUntil: origin.period.endAt, adoptionMs: 100, historyVersion },
+        entityRefs: [{ type: fund.entityType, id: fund.entityId }] });
+    });
+    const training = await write(0);
+    const profile = { version: 1, workInputId, root: fund, basis: { companyId, ...operatingFacts(origin.period) }, opportunities: [
+      { key: "renew", lever: "Renew shop", activity: "procurement", exposure: "shop",
+        contribution: "3200", cost: "200", cashRequired: "200", evidence: "Existing quote" },
+      { key: "trial", lever: "Study a new offer", activity: "contact", exposure: "shop",
+        contribution: "0", cost: "100", cashRequired: "400", evidence: "randomized-offers:" + ids.join(":") },
+    ] };
+    const advance = async () => {
+      await recoverRunnableObjectives(tenantId);
+      await driveMission(workId, (await missionRows(workId)).length === 1);
+      const rows = await missionRows(workId);
+      const last = rows.at(-1);
+      await record("offer-decision", { rows, state: await state(workId), jobs: await missionJobs(workId) });
+      expect(last.mandate.workInputId).toBe(workInputId);
+      expect(last.measures).toMatchObject({ netProfit: null, collectedCash: null });
+      expect((await http.read(path, "other")).status).toBe(404);
+      expect((await http.read(path)).body.work.mandateProgress.selected).toEqual(last.selected);
+      return last;
+    };
+    const receipt = await http.request(path + "/objective", { command: "record_evidence", expectedSequence: 0, expectedRevision: 1, profile });
+    expect(receipt.status, JSON.stringify(receipt.body)).toBe(201);
+    const pending = await advance();
+    expect(pending.selected).toEqual(["record/renew"]);
+    expect(pending.method.comparison).toMatchObject({ validation: null, replication: null });
+    await write(1, training.versionId);
+    await write(2, training.versionId);
+    const scored = await advance();
+    expect(scored.method.comparison.predictor).toBe(pending.method.comparison.predictor);
+    expect(scored.method.content).toContain("rare 0/0/30000");
+    expect(scored.selected).toEqual(["record/trial"]);
+    expect(scored.proposals[1].estimate.incrementalCost).toBe("400");
+    expect(Number(scored.proposals[1].projectedNet)).toBeGreaterThan(3000);
+    await write(2, training.versionId, true);
+    const stale = (await http.read(path)).body.work.mandateProgress;
+    expect(stale.selected).toEqual([]);
+    expect(stale.method).toBeUndefined();
+    const changed = await advance();
+    expect(changed.selected).toEqual(["record/renew"]);
+    expect(changed.proposals[1].projectedNet).toBeNull();
+    expect(changed.method.content).toContain("A cohort changed");
+    expect(await missionJobs(workId)).toHaveLength(1);
+    expect((await admin.query("SELECT id FROM finnor_os.domain_actions WHERE tenant_id=$1 AND work_id=$2", [tenantId, workId])).rows).toEqual([]);
+  }, 210_000);
+
   it("relearns a volume-dependent charge and drops its descendant on a late correction", async () => {
     const { recoverRunnableObjectives } = await import("../../packages/orchestration/src/objective-loop");
     const accepted = await http.request("actions", { instruction: portfolioSentence,

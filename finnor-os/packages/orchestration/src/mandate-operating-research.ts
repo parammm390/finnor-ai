@@ -9,6 +9,7 @@ import type { TenantContext } from "../../shared-types/src/index";
 import { Instant, type AcceptedMandate, type MissionRecords } from "../../shared-types/src/mandate-v1";
 import { MissionRevision, type MandateRevision, type StrategyProposal } from "../../shared-types/src/mission-ports";
 import { challengeReplacement, proposeReplacement, uniformLoss } from "./residual-study";
+import { designOfferTest, evaluateOfferTest } from "./operating-offers";
 import { learnMargin, replayMargin, type PriorMargin } from "./margin-learning";
 import { designScreen } from "./research-screen";
 import type { Transfers } from "./transfer-measurement";
@@ -18,6 +19,7 @@ import { challengeStrategies } from "./mandate-strategy";
 import { describeRule, designOperatingTest, evaluateOperatingTest, operatingTerms, marginPanel, reviseOperatingTest, testRevision, type OperatingTest } from "./operating-experiment";
 
 const prefix = "paired-costs:";
+const offers = "randomized-offers:";
 const observation = "evidence_source:";
 const sourceList = z.tuple([z.uuid(), z.uuid(), z.uuid()]).refine(ids => new Set(ids).size === 3);
 const dates = z.object({ occurredAt: Instant.optional(), validFrom: Instant.optional(),
@@ -37,14 +39,15 @@ export function operatingSources(profile: MissionRecords | null) {
   // A zero-contribution record with a source link supplies an unpriced
   // opportunity. Infer the instrument from the authorized source itself.
   // Preserve ordinary estimates and label-only references on old Work.
-  const studies = (profile?.opportunities ?? []).filter(p => p.evidence.startsWith(prefix) ||
+  const studies = (profile?.opportunities ?? []).filter(p => p.evidence.startsWith(prefix) || p.evidence.startsWith(offers) ||
     (p.evidence.startsWith(observation) && fixed(p.contribution) === 0n));
   return studies.map(p => {
     if (p.evidence.startsWith(observation)) {
       const source = z.uuid().safeParse(p.evidence.slice(observation.length));
       return { key: "record/" + p.key, ids: source.success ? [source.data] : [] };
     }
-    const ids = sourceList.safeParse(p.evidence.slice(prefix.length).split(":"));
+    const tag = p.evidence.startsWith(offers) ? offers : prefix;
+    const ids = sourceList.safeParse(p.evidence.slice(tag.length).split(":"));
     return { key: "record/" + p.key, ids: ids.success ? ids.data : [] };
   });
 }
@@ -181,7 +184,7 @@ export async function operatingCutTx(client: PoolClient, ctx: TenantContext, m: 
   return studies;
 }
 
-async function readLog(client: PoolClient, r: MandateRevision, study: Study, index: number) {
+async function readOriginal(client: PoolClient, r: MandateRevision, study: Study, index: number) {
   if (study.sources.some(s => s.cutoff <= Date.now())) return null;
   if (study.pending && index !== 0) return null;
   const single = !study.pending && study.sources.length === 1;
@@ -195,7 +198,13 @@ async function readLog(client: PoolClient, r: MandateRevision, study: Study, ind
   try { raw = JSON.parse(row.content); if (JSON.stringify(raw) !== row.content) return null } catch { return null }
   if (!raw || typeof raw !== "object" || !("workInputId" in raw) || raw.workInputId !== r.mandate.workInputId ||
       !("opportunity" in raw) || typeof raw.opportunity !== "string" || "record/" + raw.opportunity !== study.key) return null;
-  if (single) {
+  return raw;
+}
+
+async function readLog(client: PoolClient, r: MandateRevision, study: Study, index: number) {
+  const raw = await readOriginal(client, r, study, index);
+  if (!raw) return null;
+  if (!study.pending && study.sources.length === 1) {
     const { prepareTransfers } = await import("./transfer-measurement");
     const run = prepareTransfers(raw);
     return run?.terms.unit === r.mandate.reportingCurrency ? { ...run, transfers: run } : null;
@@ -245,6 +254,103 @@ async function previousTests(client: PoolClient, r: MandateRevision) {
         (c->>'validation' IS NULL OR c->>'replication' IS NULL))) AND c IS NOT NULL
     ORDER BY revision DESC LIMIT 65`, [r.mandate.tenantId, r.mandate.workId, r.mandate.workInputId, r.ownerId, r.generation]);
   return rows;
+}
+
+/** A dedicated randomized opportunity competes with the funded fallback.
+ * The three references share the paired reader's source and expiry checks
+ * but the analytical path never treats different customers as a pair. */
+const offerLog = z.strictObject({
+  schema: z.literal("finnor.randomized-offers.v1"), workInputId: z.uuid(), opportunity: z.string().max(256),
+  stage: z.enum(["history", "validation", "replication"]), terms: z.unknown(), measurements: z.unknown(),
+});
+async function investigateOffers(client: PoolClient, r: MandateRevision, study: Study, p: StrategyProposal,
+  quote: NonNullable<MissionRecords["opportunities"]>[number], phase: "propose" | "challenge") {
+  const prior = r.method;
+  delete r.method;
+  p.experiment = "Hold for current randomized evidence with untreated customers and complete costs.";
+  if (r.mandate.reportingCurrency !== "USD" || r.measures.gap === "0" || p.activity !== "contact" ||
+      restriction("contact", r.mandate.basis?.reservedDecisions, r.policy) || fixed(quote.contribution) !== 0n) return;
+  const until = Math.min(...study.sources.map(v => v.cutoff),
+    p.expiresAt ? Date.parse(p.expiresAt) - (p.leadTimeMs ?? 0) : Infinity);
+  if (until <= Date.now()) return;
+  const read = async (i: number) => {
+    const result = offerLog.safeParse(await readOriginal(client, r, study, i));
+    return result.success && result.data.stage === ["history", "validation", "replication"][i] ? result.data : null;
+  };
+  const original = await read(0);
+  if (!original) return;
+  const test = designOfferTest(original.terms, original.measurements);
+  if (!test) return;
+  const { terms: t, history, policy, touches } = test;
+  const cents = (n: number) => decimal(BigInt(n) * fixed("1") / 100n);
+  const priced = t.outcome.basis === "contribution";
+  const fee = t.outcome.basis === "contribution" ? t.outcome.fixedCost : 0;
+  if (fixed(quote.cost) !== fixed(cents(fee)) || fixed(quote.cashRequired) < fixed(cents(test.cost))) {
+    p.experiment = "Reconcile the quote and reserve all contact and fixed costs before comparison.";
+    return;
+  }
+  const ids = study.pending ?? study.sources.map(s => s.source);
+  const version = (id: string) => study.sources.find(s => s.source === id)?.version ?? null;
+  const receipt = {
+    registration: sha256([study.sources[0]!.version, ...ids]).slice(7),
+    validation: version(ids[1]!), replication: version(ids[2]!),
+    predictor: sha256({ work: r.mandate.workId, input: r.mandate.workInputId, history: study.sources[0]!.digest,
+      key: p.key, quote, test, owner: r.ownerId, authority: r.authorityRevision, generation: r.generation,
+      policy: r.policy, company: r.mandate.basis?.companyId, root: r.mandate.root }).slice(7),
+  };
+  const previous = await previousTests(client, r);
+  const earlier = previous.some(c => c.registration === receipt.registration && c.predictor === receipt.predictor &&
+    !c.validation && !c.replication);
+  const revised = previous.some(c => c.registration === receipt.registration &&
+    ((c.validation && c.validation !== receipt.validation) || (c.replication && c.replication !== receipt.replication)));
+  const invalid = previous.length > 64 || previous.some(c =>
+    (c.registration === receipt.registration && c.predictor !== receipt.predictor) ||
+    ((c.validation && [receipt.validation, receipt.replication].includes(c.validation) ||
+      c.replication && [receipt.validation, receipt.replication].includes(c.replication)) && c.predictor !== receipt.predictor));
+  if (invalid) { p.experiment = "The plan changed. Register fresh randomized cohorts before relying on it."; return }
+  const summary = [
+    "Compare " + t.offers.join(" and ") + " with no contact over " + t.days + " days. " +
+      (priced ? "Contribution after contact and fixed costs." : "Customer spend only. Margin and full cost missing."),
+    "History " + history.population + ". Allocate " + touches + " of " + t.capacity +
+      " slots by incremental outcome. Shrink each cell toward its arm mean by 256 observations. Randomize within partial cells.",
+    "Counts by group in order of no contact, first and second offer.",
+    policy.map(c => c.key + " " + c.mix.join("/")).join(", "),
+    "Require two positive simultaneous lower bounds against hold, uniform first, uniform second and purchase targeting.",
+    "Predictor " + receipt.predictor, "Authorized versions " + study.sources.map(s => s.version).join(", "),
+    "Until " + new Date(until).toISOString() + ". No permission to contact or financial recognition.",
+  ].join("\n");
+  const locked = { ...method(summary), comparison: receipt };
+  if (summary.length > 2700) return;
+  if (study.pending || phase === "propose") {
+    r.method = locked;
+    p.experiment = study.pending ? "Await both randomized cohorts. Preserve the fallback." : "Challenge the locked allocation on both cohorts.";
+    return;
+  }
+  if (r.event !== "proposed" || !prior || prior.content !== summary || prior.digest !== locked.digest ||
+      prior.comparison?.predictor !== receipt.predictor) return;
+  const left = await read(1), right = await read(2);
+  if (!left || !right || [left,right].some(c => sha256(c.terms) !== sha256(original.terms))) return;
+  const result = evaluateOfferTest(test, left.measurements, right.measurements);
+  if (!result || until <= Date.now()) return;
+  const describe = (panel: typeof result.left) => Object.entries(panel)
+    .map(([k,v]) => k + " " + cents(v.point) + " (" + cents(v.lower) + ")").join(", ");
+  const accepted = earlier && !revised && result.forecastCents !== null;
+  p.experiment = !priced ? "Spend is not profit. Obtain contribution after returns and full incremental costs. Keep the fallback." :
+    !earlier ? "Retrospective comparison only. Lock the allocation before either new cohort arrives." :
+    revised ? "A cohort changed. Obtain fresh confirmation before relying on this decision." :
+    !accepted ? "Retain the fallback. At least one lower bound did not beat a competing policy." :
+    "Compare the conditional contribution with funded alternatives. Verify performance independently before recognition.";
+  const findings = [summary, "USD difference (simultaneous lower bound) on the history mix.",
+    "Validation " + describe(result.left), "Replication " + describe(result.right),
+    "Assumes independent, disjoint randomized cohorts, complete reporting, stable bounds and representative mix. Check these assumptions separately.",
+    p.experiment].join("\n");
+  if (findings.length > 4096) return;
+  r.method = { ...method(findings), comparison: receipt };
+  if (accepted && result.forecastCents !== null) {
+    if (!p.expiresAt || Date.parse(p.expiresAt) > until) p.expiresAt = new Date(until).toISOString();
+    p.projectedNet = cents(result.forecastCents);
+    p.estimate = { contribution: cents(result.forecastCents + test.cost), incrementalCost: cents(test.cost) };
+  }
 }
 
 function register(r: MandateRevision, plan: Plan, receipts: string[], spent: bigint, next?: Plan) {
@@ -303,6 +409,16 @@ export async function investigateOperatingCostsTx(client: PoolClient, r: Mandate
     p.projectedNet = null;
     p.experiment = "Hold for current, authorized, timely paired digital evidence. Keep the alternative available.";
   }
+  const campaigns = targets.filter(p => p.source.startsWith(offers));
+  for (const p of campaigns) p.experiment = "Require one dedicated randomized comparison and authorized, current sources.";
+  if (campaigns.length && records.length === 1) {
+    const p = campaigns[0]!;
+    const study = studies.find(s => s.key === p.key);
+    const quote = profile?.opportunities?.find(q => "record/" + q.key === p.key && q.evidence === p.source);
+    if (study && quote) await investigateOffers(client, r, study, p, quote, phase);
+    else delete r.method;
+    return;
+  }
   const fallback = projected(r, r.proposals);
   const plans: Plan[] = [];
   let spent = 0n;
@@ -321,7 +437,7 @@ export async function investigateOperatingCostsTx(client: PoolClient, r: Mandate
   // cannot turn another untested candidate in this pass into a parent.
   for (const study of studies) {
     const p = targets.find(p => p.key === study.key);
-    if (!p || r.measures.gap === "0" || restriction(p.activity ?? "other", r.mandate.basis?.reservedDecisions, r.policy)) continue;
+    if (!p || p.source.startsWith(offers) || r.measures.gap === "0" || restriction(p.activity ?? "other", r.mandate.basis?.reservedDecisions, r.policy)) continue;
     const original = await readLog(client, r, study, 0);
     const quote = profile?.opportunities?.find(row => "record/" + row.key === p.key && row.evidence === p.source);
     if (!original || !quote || fixed(quote.cost) * BigInt(original.terms.ticksPerUnit) !== BigInt(original.terms.fixedCost) * fixed("1")) continue;
