@@ -244,10 +244,6 @@ async function claimWaitWakeTx(
     eq(workObjectiveLoops.tenantId, wait.tenantId), eq(workObjectiveLoops.id, wait.objectiveLoopId),
   )).for("no key update");
   if (!loop || loop.workId !== wait.workId) throw new Error("Event wait Objective Loop disappeared or belongs to a different Work");
-  // A late business result belongs in owner truth. Leave the unresolved Work
-  // wait visible and never reopen its execution budget after expiry.
-  if (cause === "event" && pePrerequisiteResource(event.eventType)
-    && (event.occurredAt > loop.deadlineAt || new Date() >= loop.deadlineAt)) return null;
   const [activePlan] = wait.planRevisionId ? await db.select({ id: workPlanRevisions.id }).from(workPlanRevisions).where(and(
     eq(workPlanRevisions.tenantId, wait.tenantId),
     eq(workPlanRevisions.id, wait.planRevisionId),
@@ -266,6 +262,10 @@ async function claimWaitWakeTx(
     return null;
   }
   const terminalAt = new Date();
+  // Late evidence stays in owner truth. Retire stale routing above even for
+  // pre-upgrade terminal loops so it cannot monopolize the next repair batch.
+  if (cause === "event" && pePrerequisiteResource(event.eventType)
+    && (event.occurredAt > loop.deadlineAt || terminalAt >= loop.deadlineAt)) return null;
   const [claimedWait] = await db.update(workEventWaits).set(cause === "event"
     ? { status: "satisfied", matchedEventId: event.id, satisfiedAt: terminalAt, updatedAt: terminalAt }
     : { status: "timed_out", matchedEventId: event.id, timedOutAt: terminalAt, updatedAt: terminalAt })

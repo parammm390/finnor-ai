@@ -5,6 +5,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { createNativeOwnerDatabase } from "../s7/native-owner-database.mjs";
 import { ACTIVE_SCHEDULED_SCANS, createWorker } from "../../apps/worker/src/index";
 import { scheduleDueTick, startScheduler } from "../../apps/worker/src/scheduler";
+import { recoverRunnableObjectives } from "../../packages/orchestration/src/objective-loop";
 
 const output = process.argv[2];
 assert(output, "Pass the boundary evidence file.");
@@ -152,6 +153,38 @@ try {
   assert.equal(await scheduleDueTick(objectiveScans,second,{clock:clock(18),deadlineOnly:true}),0);
   cases.push({kind:"recover_expired_objective_lease",loopId:loop,deadline:new Date(leaseUntil),job:ownerJob.rows[0],
     originalBoundMs:900_000,latenessMs:finished(leaseUntil,ownerJob.rows[0].accepted_at,900_000)});
+
+  // No message, wait deadline, browser, or unrelated scan to rescue this Work.
+  const pending = await db.receiveWork({ tenantId:tenant,userId:actor,channel:"text",instruction:"Wait for the missing consent" });
+  const waiting = randomUUID(), step = randomUUID();
+  const expiry = await admin.query(`INSERT INTO finnor_os.work_objective_loops
+    (id,tenant_id,work_id,objective,state,step_count,initial_channel,success_condition,deadline_at)
+    VALUES($1,$2,$3,'Obtain consent','waiting',1,'text','{"version":1,"mode":"all","criteria":[]}',
+      clock_timestamp()+interval '2 seconds') RETURNING deadline_at`, [waiting,tenant,pending.workId]);
+  const hard = expiry.rows[0].deadline_at as Date;
+  await admin.query(`INSERT INTO finnor_os.work_objective_steps
+    (id,tenant_id,objective_loop_id,work_id,step_number,idempotency_key) VALUES($1,$2,$3,$4,1,$5)`,
+    [step,tenant,waiting,pending.workId,randomUUID()]);
+  await db.withTenant(tenant, tx => db.createWorkEventWaitTx(tx, {
+    tenantId:tenant,workId:pending.workId,objectiveLoopId:waiting,objectiveStepId:step,objectiveRevision:1,
+    conditionSummary:"Wait for the requested consent",waitFor:{eventType:"action.state_changed",correlationId:randomUUID()},
+  }));
+  let armed = 0;
+  assert.equal(await scheduleDueTick(objectiveScans,second,{clock:clock(19),deadlineOnly:true,
+    onDeadline: at => { armed = at?.getTime() ?? 0; }}),0);
+  assert.equal(armed,hard.getTime(),"The hard limit must wake the scheduler even with an untimed wait");
+  await sleep(Math.max(0,armed-Date.now()+25));
+  assert.equal(await scheduleDueTick(objectiveScans,second,{clock:clock(19),deadlineOnly:true}),1);
+  assert(await queue.tick());
+  assert.equal(await recoverRunnableObjectives(tenant),0,"An already queued controller is not new work");
+  assert.equal(await scheduleDueTick(objectiveScans,second,{clock:clock(20),deadlineOnly:true}),0);
+  const closed = await admin.query(`SELECT l.state,w.status,wait.status AS wait_status,
+    (SELECT count(*)::int FROM finnor_os.work_events e WHERE e.work_id=w.id AND e.event_type='objective_iteration_finished') AS failures,
+    (SELECT count(*)::int FROM finnor_os.work_wake_claims c WHERE c.work_id=w.id) AS claims
+    FROM finnor_os.works w JOIN finnor_os.work_objective_loops l ON w.id=l.work_id
+      JOIN finnor_os.work_event_waits wait ON wait.objective_loop_id=l.id WHERE l.id=$1`,[waiting]);
+  assert.deepEqual(closed.rows,[{state:"failed",status:"failed",wait_status:"cancelled",failures:1,claims:0}]);
+  cases.push({kind:"untimed_wait_hard_deadline",loopId:waiting,deadline:hard,disposition:closed.rows[0]});
 
   await db.releaseComputeControlLease(second);
 
