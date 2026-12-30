@@ -11,6 +11,7 @@ const companyBrainReads = new Set([
 /** Operations whose HTTP caller owns the projection. Durable Work intake and
  * owner-specific Company Brain operations have their own execution contracts. */
 export function isRequestOwnedRead(method: string, segments: readonly string[]): boolean {
+  if (method === "POST" && segments.length === 3 && segments[0] === "works" && segments[2] === "investigation") return true;
   if (segments.length !== 2) return false;
   const [family, operation] = segments;
   return method === "GET" && family === "works"

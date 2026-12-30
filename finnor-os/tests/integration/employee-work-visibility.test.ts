@@ -24,6 +24,7 @@ const FAMILIES = { "works/[id]": "work", "instructions/[id]": "instruction" } as
 
 // A write route must pass its body schema before its access check can run.
 const BODIES: Record<string, unknown> = {
+  "POST works/[id]/investigation": { mode: "scenario" },
   "POST works/[id]": {
     statement: {
       schema: "commercial-financing.v1", keyId: PEER, tenantId: TENANT, principalId: PEER,

@@ -14,6 +14,7 @@ import { standingSettlementView } from "../product/contracts"
 import { SettlementCommitments } from "./SettlementCommitments"
 import "./employee-desk.css"
 
+const InvestmentReview = lazy(() => import("./InvestmentReview"))
 const DecisionHistory = lazy(() => import("./DecisionHistory").then(m => ({ default: m.DecisionHistory })))
 
 const version = z.object({
@@ -503,6 +504,10 @@ function DecisionBrief({ work, mayInspect, revision, isCurrent, onWorkUnavailabl
         {work.evidence.length > 0 && <Provenance items={work.evidence} />}
       </section>
     </div>
+    {!selection && <Suspense fallback={null}>
+      <InvestmentReview workId={work.id} canReadSources={mayInspect && work.evidence.length > 0}
+        revision={revision} isCurrent={isCurrent} />
+    </Suspense>}
     <Exhibits work={work} />
     {mayInspect && !selection && <ResumeWork work={work} />}
     <Activity events={work.events} />

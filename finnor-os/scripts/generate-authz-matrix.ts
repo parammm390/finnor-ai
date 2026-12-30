@@ -32,6 +32,9 @@ function guard(source: string, path: string): string {
   if (path.includes("/admin/")) return "ADMIN_SECRET";
   if (/\brequireCapability(?:Actor|Owner)\s*\(/.test(source)) return "JWT + tenant context + owner";
   if (/(?:requireContext|requireIcContext|handleIcPost|handleIcGet)\s*\(/.test(source)) {
+    if (path.replaceAll("\\", "/").endsWith("/api/works/[id]/investigation/route.ts")
+        && source.includes('requireContext(req, "recipient")') && source.includes('fromWork && ctx.role !== "owner"'))
+      return "JWT + visible Work. Exhibit mode also requires owner and current source authority";
     // The default Desk stays open to assigned participants. Its optional
     // supplier queue has a narrower role requirement on the same GET route.
     if (path.replaceAll("\\", "/").endsWith("/api/me/desk/route.ts") && source.includes("readSupplierQueue(") && source.includes('ctx.role !== "owner"'))

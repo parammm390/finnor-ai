@@ -160,7 +160,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "sha256": "1c592d0598f3036465ac2b2bb550e14abc83fc7ce2127722b8db9ac59f6ccca0"
+      "sha256": "6877bd79fb96eac34f5d859341c52ed8047a95b477b04feccd3c7423f5b6d43d"
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-cut.ts",
@@ -264,23 +264,23 @@ export default {
     },
     {
       "path": "finnor-os/scripts/generate-openapi.ts",
-      "sha256": "9fe4215f789aa904ce1a137f07b64837baf69a10baa722ecb71f88c784befb83"
+      "sha256": "c761136b576a2fe199edc5d3c5c1181303852fc7af6d54e17f29bceb5bf39b3a"
     },
     {
       "path": "finnor-os/scripts/generate-authz-matrix.ts",
-      "sha256": "b182e696875b768f747f4eb98e187a0271fec0e08e750a76a1fdba650316943c"
+      "sha256": "a7bf948f0a365707d6a6171456ccc7b51fecf5602445c0ac0ddb4506ee97e7d6"
     },
     {
       "path": "finnor-os/openapi.json",
-      "sha256": "f4a7d8876db44f6eb05e05ee4e10fbc2ee2ecee4b3431650c7549d9a2dfa8fe4"
+      "sha256": "a166ef7ff17c3d1a40bd2c1d6c9f0a1f9fdebe12b9f3d764d16ad33c64f940ea"
     },
     {
       "path": "finnor-os/docs/authz-matrix.md",
-      "sha256": "8fc1661c81c856fdf04fd27e722e724402eac8366e52eb56056043d674c3db2e"
+      "sha256": "8d453e8f44249820f5782c4b4d6897e55d15118a98faa9b7fb374f589c6f86c4"
     },
     {
       "path": "scripts/centropy/generate-capability-manifest.mjs",
-      "sha256": "2b451817168d72ce17c6e2c5b89ee1c8f9b16d639885b1473c2b917a13440837"
+      "sha256": "afbdd94565d1081ec4c6a5d5223ffba54376c85c63fb0178c6cf600579828726"
     },
     {
       "path": "scripts/centropy/generate-openapi-client.mjs",
@@ -292,19 +292,19 @@ export default {
     },
     {
       "path": "src/lib/centropy/openapi-types.ts",
-      "sha256": "b2ae870ae4e304cceae8fee28a61e9fafad1e86eb2bdee4534f7df690c15e8b2"
+      "sha256": "8c5e526505639227dd1d93bdbb5c5fbd1bdececc7616bdcddb2b2d781d2bcaea"
     },
     {
       "path": "src/lib/jarvis/openapi-types.ts",
-      "sha256": "b2ae870ae4e304cceae8fee28a61e9fafad1e86eb2bdee4534f7df690c15e8b2"
+      "sha256": "8c5e526505639227dd1d93bdbb5c5fbd1bdececc7616bdcddb2b2d781d2bcaea"
     },
     {
       "path": "src/lib/centropy/capability-manifest.generated.json",
-      "sha256": "a78edea3f553431df2df3176c14a9bc72715937c10abcef83a22653272c9d48f"
+      "sha256": "e730fc1bf05cae858a6938cf2da117195fe53113b3a134c0a3d77f5493799098"
     },
     {
       "path": "docs/centropy/capability-coverage.json",
-      "sha256": "286aa87938adf07a54d67bc336acc34f1b3854748fe13d67fa2f9f3a2ce5e24a"
+      "sha256": "ba2c761a49bf65b41648de0386581edfe2be3dc2e05ce6c3c4270338436a8c7d"
     },
     {
       "path": "finnor-os/scripts/postx/y5/build-installed.mjs",
@@ -2308,7 +2308,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/enterprise-applications/source-manifest.generated.ts",
-      "sha256": "3548b824b45884bb9ab066898c1a5c91598004f48f7cbb3f7fa0e11458bab794"
+      "sha256": "818f1db4b35f8c1b5128d8a78ae47a4a75a3359afea0a4cb05e32da343a85b43"
     },
     {
       "path": "finnor-os/packages/private-equity/src/enterprise-applications/source-paths.ts",
@@ -2752,7 +2752,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/policy-learning/source-manifest.generated.ts",
-      "sha256": "3f1225572e982287a2361d0d45033f87e84c90d4d7e1725dd613953cc1326fdf"
+      "sha256": "b6990439a13e5a1bd8b500070d7e613ddfa1093f1a659900a995d4cf2edb5318"
     },
     {
       "path": "finnor-os/packages/private-equity/src/policy-learning/source-paths.ts",
@@ -3172,7 +3172,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/system-identification/source-manifest.generated.ts",
-      "sha256": "7cd4db418de4fe27c6fa33d2f361063733cc441e29041efbb67f8f473f1a0b42"
+      "sha256": "83f2b71226651cb132c61b43a0ef88f6e7f5c7faf29296f1e572ba8a3d228543"
     },
     {
       "path": "finnor-os/packages/private-equity/src/system-identification/source-paths.ts",
@@ -6336,7 +6336,7 @@ export default {
     },
     {
       "path": "finnor-os/apps/api/lib/work-access.ts",
-      "sha256": "d8553833dfe01a9a47663afe9da95aec3d104156df84d2fa61741cb3ddc9ec83"
+      "sha256": "8910727dac79fcc82a1a1654adb83934ba9070ce0886de5f6c7acb27314b721e"
     },
     {
       "path": "finnor-os/apps/api/lib/work-presentation.ts",
@@ -6396,7 +6396,7 @@ export default {
     },
     {
       "path": "src/lib/centropy/browser-route-decisions.generated.json",
-      "sha256": "83e213dc51b6f7bac9f2ec4f9a764187f8c67928be6f36844b86b7b6672d7510"
+      "sha256": "06dae4624eab53f01b55500e61dd3172e25a5d85bae804283d31b1acb26697a8"
     },
     {
       "path": "src/lib/centropy/browser-route-decisions.ts",
@@ -6644,7 +6644,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/shared-types/src/request-read.ts",
-      "sha256": "63610241e757fc274f692b4db23a02ae61bb997970ba23fa83da5db3d5a71164"
+      "sha256": "0ad59d4657172110842c0c34effeecac4407707d27ae53a4698ae3734e2883b9"
     },
     {
       "path": "finnor-os/apps/worker/src/bounded-entry.ts",
@@ -7149,7 +7149,19 @@ export default {
     {
       "path": "finnor-os/packages/shared-types/src/finance-projection-v1.ts",
       "sha256": "fbeda26fbc1afb204e858cb51bec426a57a62f56e1f97c44d1523b22524096ae"
+    },
+    {
+      "path": "finnor-os/packages/private-equity/src/investigation/evidence.ts",
+      "sha256": "67d48eb1f4aef5392fb20ace64b1666d4531136339f0f86159134f11fe0d06bc"
+    },
+    {
+      "path": "finnor-os/packages/private-equity/src/investigation/information.ts",
+      "sha256": "a68a6e0a86c1292ffd14542fc4f0e85fd3b677ca75e0d946826518471c6f571c"
+    },
+    {
+      "path": "finnor-os/packages/private-equity/src/investigation/model.ts",
+      "sha256": "ebf4f54e0438655ff205d94ef280558bf091e3651129ed0980f8d3b30a98791b"
     }
   ],
-  "sourceDigest": "fd0c00cdcec6867fca862b0000c65b7892fd7708c334d79eb73a9d5748fafcf5"
+  "sourceDigest": "84bc8c0f78ae268dc375507395782e6ca25a0d4164d840f3b839c5b168f680c7"
 } as const;

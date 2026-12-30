@@ -1,4 +1,4 @@
-import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto"
+import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto"
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { join, resolve } from "node:path"
@@ -28,7 +28,7 @@ const digest = (value: string) => createHash("sha256").update(value).digest("hex
 
 function sign(user: Actor) {
   const now = Math.floor(Date.now() / 1000)
-  const claims = { sub: user.id, email: user.email, aud: "authenticated", role: "authenticated",
+  const claims = { session_id: randomUUID(), sub: user.id, email: user.email, aud: "authenticated", role: "authenticated",
     iat: now, exp: now + 3600, iss: issuer + "/auth/v1" }
   const body = `${encode({ alg: "HS256", typ: "JWT" })}.${encode(claims)}`
   return `${body}.${createHmac("sha256", secret).update(body).digest("base64url")}`
@@ -229,10 +229,11 @@ try {
   const applicationRole = (await db.getPool().query("SELECT current_user AS role")).rows[0]?.role
   if (applicationRole !== "finnor_app") throw new Error("Fixture API needs the restricted database role")
 
-  const [me, desk, work, listThreads, thread, queue, artifact, artifactAction, preferences, brain] = await Promise.all([
+  const [me, desk, work, investigation, listThreads, thread, queue, artifact, artifactAction, preferences, brain] = await Promise.all([
     import("../../apps/api/app/api/me/route"),
     import("../../apps/api/app/api/me/desk/route"),
     import("../../apps/api/app/api/works/[id]/route"),
+    import("../../apps/api/app/api/works/[id]/investigation/route"),
     import("../../apps/api/app/api/threads/route"),
     import("../../apps/api/app/api/threads/[id]/route"),
     import("../../apps/api/app/api/actions/pending/route"),
@@ -247,13 +248,15 @@ try {
       const [, apiPrefix, kind, resource, sub, ...rest] = url.pathname.split("/")
       if (url.pathname === "/__fixture/oracle") { json(outgoing, await oracle()); return }
       const canvasRead = incoming.method === "POST" && url.pathname === "/api/company-brain/canvas-cut"
-      if (apiPrefix !== "api" || (incoming.method !== "GET" && !canvasRead)) { json(outgoing, {}, 404); return }
+      const analysis = incoming.method === "POST" && kind === "works" && resource && sub === "investigation" && !rest.length
+      if (apiPrefix !== "api" || (incoming.method !== "GET" && !canvasRead && !analysis)) { json(outgoing, {}, 404); return }
       const incomingHeaders = new Headers()
       for (const [key, value] of Object.entries(incoming.headers)) if (typeof value === "string") incomingHeaders.set(key, value)
       const request = new Request(url, { headers: incomingHeaders, method: incoming.method,
-        body: canvasRead ? await text(incoming) : undefined })
+        body: canvasRead || analysis ? await text(incoming) : undefined })
       const params = (id: string) => ({ params: Promise.resolve({ id }) })
       let response: Response | undefined
+      if (analysis) response = await investigation.POST(request, params(resource!))
       if (canvasRead) response = await brain.POST(request, { params: Promise.resolve({ operation: "canvas-cut" }) })
       if (kind === "me" && !resource) response = await me.GET(request)
       if (kind === "me" && resource === "desk") response = await desk.GET(request)

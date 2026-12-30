@@ -57,7 +57,7 @@ export async function requireVisibleInstruction(ctx: TenantContext, instructionI
   if (!visible) throw new AuthError("Instruction not found", 404);
 }
 
-export type WorkReadPurpose = "work" | "desk" | "approval" | "valuation-brief" | "observation" | "financial-evidence" | "thread" | "execution" | "replay" | "objective" | "commercial-review" | "supplier-economic-history" | "mandate-finance";
+export type WorkReadPurpose = "work" | "desk" | "approval" | "valuation-brief" | "observation" | "financial-evidence" | "thread" | "execution" | "replay" | "objective" | "commercial-review" | "supplier-economic-history" | "mandate-finance" | "investigation";
 /** Server-only identity of one outstanding wait. Null means the owner has
  * no scheduled check or named assignee. Never infer a replacement. */
 export interface StandingWorkObligation {

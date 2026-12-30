@@ -37897,6 +37897,620 @@
         }
       }
     },
+    "/api/works/{id}/investigation": {
+      "post": {
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "mode": {
+                        "type": "string",
+                        "const": "scenario"
+                      },
+                      "statement": {
+                        "type": "object",
+                        "properties": {
+                          "yearEnd": {
+                            "type": "string",
+                            "format": "date",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                          },
+                          "facts": {
+                            "type": "object",
+                            "properties": {
+                              "operatingCash": {
+                                "type": "string",
+                                "pattern": "^-?(?:0|[1-9]\\d{0,15})(?:\\.\\d{1,4})?$"
+                              },
+                              "netIncome": {
+                                "type": "string",
+                                "pattern": "^-?(?:0|[1-9]\\d{0,15})(?:\\.\\d{1,4})?$"
+                              },
+                              "assets": {
+                                "type": "string",
+                                "pattern": "^(?:0|[1-9]\\d{0,15})(?:\\.\\d{1,4})?$"
+                              },
+                              "liabilities": {
+                                "type": "string",
+                                "pattern": "^(?:0|[1-9]\\d{0,15})(?:\\.\\d{1,4})?$"
+                              },
+                              "currentAssets": {
+                                "type": "string",
+                                "pattern": "^(?:0|[1-9]\\d{0,15})(?:\\.\\d{1,4})?$"
+                              },
+                              "currentLiabilities": {
+                                "type": "string",
+                                "pattern": "^(?:0|[1-9]\\d{0,15})(?:\\.\\d{1,4})?$"
+                              },
+                              "sales": {
+                                "type": "string",
+                                "pattern": "^(?:0|[1-9]\\d{0,15})(?:\\.\\d{1,4})?$"
+                              },
+                              "priorSales": {
+                                "type": "string",
+                                "pattern": "^(?:0|[1-9]\\d{0,15})(?:\\.\\d{1,4})?$"
+                              },
+                              "cash": {
+                                "type": "string",
+                                "pattern": "^(?:0|[1-9]\\d{0,15})(?:\\.\\d{1,4})?$"
+                              },
+                              "dueWithinYear": {
+                                "type": "string",
+                                "pattern": "^(?:0|[1-9]\\d{0,15})(?:\\.\\d{1,4})?$"
+                              },
+                              "disputedClaim": {
+                                "type": "string",
+                                "pattern": "^(?:0|[1-9]\\d{0,15})(?:\\.\\d{1,4})?$"
+                              },
+                              "topCustomerSales": {
+                                "type": "string",
+                                "pattern": "^(?:0|[1-9]\\d{0,15})(?:\\.\\d{1,4})?$"
+                              }
+                            },
+                            "additionalProperties": false
+                          }
+                        },
+                        "required": [
+                          "yearEnd",
+                          "facts"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "model": {
+                        "type": "object",
+                        "properties": {
+                          "cohorts": {
+                            "minItems": 1,
+                            "maxItems": 12,
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "sales": {
+                                  "type": "string",
+                                  "pattern": "^(?:0|[1-9]\\d{0,15})(?:\\.\\d{1,4})?$"
+                                },
+                                "retentionBps": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 10000
+                                }
+                              },
+                              "required": [
+                                "sales",
+                                "retentionBps"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "priceBps": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 10000
+                          },
+                          "priceResponseBps": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 50000
+                          },
+                          "newSales": {
+                            "type": "string",
+                            "pattern": "^(?:0|[1-9]\\d{0,15})(?:\\.\\d{1,4})?$"
+                          },
+                          "grossMarginBps": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 10000
+                          },
+                          "fixedCosts": {
+                            "type": "string",
+                            "pattern": "^(?:0|[1-9]\\d{0,15})(?:\\.\\d{1,4})?$"
+                          },
+                          "workingCapitalBps": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 10000
+                          },
+                          "capex": {
+                            "type": "string",
+                            "pattern": "^(?:0|[1-9]\\d{0,15})(?:\\.\\d{1,4})?$"
+                          },
+                          "taxBps": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 10000
+                          },
+                          "ask": {
+                            "type": "string",
+                            "pattern": "^(?:0|[1-9]\\d{0,15})(?:\\.\\d{1,4})?$"
+                          },
+                          "cash": {
+                            "type": "string",
+                            "pattern": "^(?:0|[1-9]\\d{0,15})(?:\\.\\d{1,4})?$"
+                          },
+                          "minCash": {
+                            "type": "string",
+                            "pattern": "^(?:0|[1-9]\\d{0,15})(?:\\.\\d{1,4})?$"
+                          },
+                          "debt": {
+                            "type": "string",
+                            "pattern": "^(?:0|[1-9]\\d{0,15})(?:\\.\\d{1,4})?$"
+                          },
+                          "interestBps": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 10000
+                          },
+                          "maturityYear": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 3
+                          },
+                          "maxLeverage": {
+                            "type": "string",
+                            "pattern": "^(?:0|[1-9]\\d?)(?:\\.\\d{1,4})?$"
+                          },
+                          "refinanceMultiple": {
+                            "type": "string",
+                            "pattern": "^(?:0|[1-9]\\d?)(?:\\.\\d{1,4})?$"
+                          },
+                          "exitMultiple": {
+                            "type": "string",
+                            "pattern": "^(?:0|[1-9]\\d?)(?:\\.\\d{1,4})?$"
+                          },
+                          "alternativeBps": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 10000
+                          },
+                          "failureRecoveryBps": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 10000
+                          },
+                          "budget": {
+                            "type": "string",
+                            "pattern": "^(?:0|[1-9]\\d{0,15})(?:\\.\\d{1,4})?$"
+                          },
+                          "regimes": {
+                            "minItems": 2,
+                            "maxItems": 6,
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "name": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 60
+                                },
+                                "weightBps": {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 10000
+                                },
+                                "startYear": {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 3
+                                },
+                                "churnBps": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 10000
+                                },
+                                "competitionBps": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 10000
+                                },
+                                "spreadBps": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 10000
+                                },
+                                "claim": {
+                                  "type": "string",
+                                  "pattern": "^(?:0|[1-9]\\d{0,15})(?:\\.\\d{1,4})?$"
+                                },
+                                "exitCut": {
+                                  "type": "string",
+                                  "pattern": "^(?:0|[1-9]\\d?)(?:\\.\\d{1,4})?$"
+                                }
+                              },
+                              "required": [
+                                "name",
+                                "weightBps",
+                                "startYear",
+                                "churnBps",
+                                "competitionBps",
+                                "spreadBps",
+                                "claim",
+                                "exitCut"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "tests": {
+                            "maxItems": 12,
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "question": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 160
+                                },
+                                "cost": {
+                                  "type": "string",
+                                  "pattern": "^(?:0|[1-9]\\d{0,15})(?:\\.\\d{1,4})?$"
+                                },
+                                "positiveBps": {
+                                  "minItems": 2,
+                                  "maxItems": 6,
+                                  "type": "array",
+                                  "items": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 10000
+                                  }
+                                }
+                              },
+                              "required": [
+                                "question",
+                                "cost",
+                                "positiveBps"
+                              ],
+                              "additionalProperties": false
+                            }
+                          }
+                        },
+                        "required": [
+                          "cohorts",
+                          "priceBps",
+                          "priceResponseBps",
+                          "newSales",
+                          "grossMarginBps",
+                          "fixedCosts",
+                          "workingCapitalBps",
+                          "capex",
+                          "taxBps",
+                          "ask",
+                          "cash",
+                          "minCash",
+                          "debt",
+                          "interestBps",
+                          "maturityYear",
+                          "maxLeverage",
+                          "refinanceMultiple",
+                          "exitMultiple",
+                          "alternativeBps",
+                          "failureRecoveryBps",
+                          "budget",
+                          "regimes",
+                          "tests"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": [
+                      "mode"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "mode": {
+                        "type": "string",
+                        "const": "exhibits"
+                      },
+                      "model": {
+                        "type": "object",
+                        "properties": {
+                          "cohorts": {
+                            "minItems": 1,
+                            "maxItems": 12,
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "sales": {
+                                  "type": "string",
+                                  "pattern": "^(?:0|[1-9]\\d{0,15})(?:\\.\\d{1,4})?$"
+                                },
+                                "retentionBps": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 10000
+                                }
+                              },
+                              "required": [
+                                "sales",
+                                "retentionBps"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "priceBps": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 10000
+                          },
+                          "priceResponseBps": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 50000
+                          },
+                          "newSales": {
+                            "type": "string",
+                            "pattern": "^(?:0|[1-9]\\d{0,15})(?:\\.\\d{1,4})?$"
+                          },
+                          "grossMarginBps": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 10000
+                          },
+                          "fixedCosts": {
+                            "type": "string",
+                            "pattern": "^(?:0|[1-9]\\d{0,15})(?:\\.\\d{1,4})?$"
+                          },
+                          "workingCapitalBps": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 10000
+                          },
+                          "capex": {
+                            "type": "string",
+                            "pattern": "^(?:0|[1-9]\\d{0,15})(?:\\.\\d{1,4})?$"
+                          },
+                          "taxBps": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 10000
+                          },
+                          "ask": {
+                            "type": "string",
+                            "pattern": "^(?:0|[1-9]\\d{0,15})(?:\\.\\d{1,4})?$"
+                          },
+                          "cash": {
+                            "type": "string",
+                            "pattern": "^(?:0|[1-9]\\d{0,15})(?:\\.\\d{1,4})?$"
+                          },
+                          "minCash": {
+                            "type": "string",
+                            "pattern": "^(?:0|[1-9]\\d{0,15})(?:\\.\\d{1,4})?$"
+                          },
+                          "debt": {
+                            "type": "string",
+                            "pattern": "^(?:0|[1-9]\\d{0,15})(?:\\.\\d{1,4})?$"
+                          },
+                          "interestBps": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 10000
+                          },
+                          "maturityYear": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 3
+                          },
+                          "maxLeverage": {
+                            "type": "string",
+                            "pattern": "^(?:0|[1-9]\\d?)(?:\\.\\d{1,4})?$"
+                          },
+                          "refinanceMultiple": {
+                            "type": "string",
+                            "pattern": "^(?:0|[1-9]\\d?)(?:\\.\\d{1,4})?$"
+                          },
+                          "exitMultiple": {
+                            "type": "string",
+                            "pattern": "^(?:0|[1-9]\\d?)(?:\\.\\d{1,4})?$"
+                          },
+                          "alternativeBps": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 10000
+                          },
+                          "failureRecoveryBps": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 10000
+                          },
+                          "budget": {
+                            "type": "string",
+                            "pattern": "^(?:0|[1-9]\\d{0,15})(?:\\.\\d{1,4})?$"
+                          },
+                          "regimes": {
+                            "minItems": 2,
+                            "maxItems": 6,
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "name": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 60
+                                },
+                                "weightBps": {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 10000
+                                },
+                                "startYear": {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 3
+                                },
+                                "churnBps": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 10000
+                                },
+                                "competitionBps": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 10000
+                                },
+                                "spreadBps": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 10000
+                                },
+                                "claim": {
+                                  "type": "string",
+                                  "pattern": "^(?:0|[1-9]\\d{0,15})(?:\\.\\d{1,4})?$"
+                                },
+                                "exitCut": {
+                                  "type": "string",
+                                  "pattern": "^(?:0|[1-9]\\d?)(?:\\.\\d{1,4})?$"
+                                }
+                              },
+                              "required": [
+                                "name",
+                                "weightBps",
+                                "startYear",
+                                "churnBps",
+                                "competitionBps",
+                                "spreadBps",
+                                "claim",
+                                "exitCut"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "tests": {
+                            "maxItems": 12,
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "question": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 160
+                                },
+                                "cost": {
+                                  "type": "string",
+                                  "pattern": "^(?:0|[1-9]\\d{0,15})(?:\\.\\d{1,4})?$"
+                                },
+                                "positiveBps": {
+                                  "minItems": 2,
+                                  "maxItems": 6,
+                                  "type": "array",
+                                  "items": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 10000
+                                  }
+                                }
+                              },
+                              "required": [
+                                "question",
+                                "cost",
+                                "positiveBps"
+                              ],
+                              "additionalProperties": false
+                            }
+                          }
+                        },
+                        "required": [
+                          "cohorts",
+                          "priceBps",
+                          "priceResponseBps",
+                          "newSales",
+                          "grossMarginBps",
+                          "fixedCosts",
+                          "workingCapitalBps",
+                          "capex",
+                          "taxBps",
+                          "ask",
+                          "cash",
+                          "minCash",
+                          "debt",
+                          "interestBps",
+                          "maturityYear",
+                          "maxLeverage",
+                          "refinanceMultiple",
+                          "exitMultiple",
+                          "alternativeBps",
+                          "failureRecoveryBps",
+                          "budget",
+                          "regimes",
+                          "tests"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": [
+                      "mode"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "description": "Read-only Work analysis. Recipients can model supplied USD assumptions. Current deal exhibits require owner and source access.",
+        "responses": {
+          "200": {
+            "description": "Conditional findings, evidence, calculations, objections and reversal conditions. No execution authority."
+          },
+          "400": {
+            "description": "Invalid scenario"
+          },
+          "404": {
+            "description": "Work or evidence unavailable"
+          },
+          "409": {
+            "description": "Work changed during the read"
+          }
+        }
+      }
+    },
     "/api/works/{id}/execution": {
       "get": {
         "security": [

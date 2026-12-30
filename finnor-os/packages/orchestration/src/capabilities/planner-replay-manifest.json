@@ -3101,7 +3101,7 @@
     {
       "file": "packages/private-equity/src/enterprise-applications/source-manifest.generated.ts",
       "bytes": 10536,
-      "sha256": "3548b824b45884bb9ab066898c1a5c91598004f48f7cbb3f7fa0e11458bab794"
+      "sha256": "818f1db4b35f8c1b5128d8a78ae47a4a75a3359afea0a4cb05e32da343a85b43"
     },
     {
       "file": "packages/private-equity/src/enterprise-applications/source-paths.ts",
@@ -3601,7 +3601,7 @@
     {
       "file": "packages/private-equity/src/policy-learning/source-manifest.generated.ts",
       "bytes": 15499,
-      "sha256": "3f1225572e982287a2361d0d45033f87e84c90d4d7e1725dd613953cc1326fdf"
+      "sha256": "b6990439a13e5a1bd8b500070d7e613ddfa1093f1a659900a995d4cf2edb5318"
     },
     {
       "file": "packages/private-equity/src/policy-learning/source-paths.ts",
@@ -4171,7 +4171,7 @@
     {
       "file": "packages/private-equity/src/system-identification/source-manifest.generated.ts",
       "bytes": 21443,
-      "sha256": "7cd4db418de4fe27c6fa33d2f361063733cc441e29041efbb67f8f473f1a0b42"
+      "sha256": "83f2b71226651cb132c61b43a0ef88f6e7f5c7faf29296f1e572ba8a3d228543"
     },
     {
       "file": "packages/private-equity/src/system-identification/source-paths.ts",
@@ -4230,13 +4230,13 @@
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-manifest.generated.ts",
-      "bytes": 311396,
-      "sha256": "fb19f41dc3db01906c925eb975d7db41bbc37105462d8f21a1516ffb1f1b93b2"
+      "bytes": 311927,
+      "sha256": "5d4d4b1828cb2379a062f98ec22f30d8b68f84ee4b3989f5eeace17acc20d987"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "bytes": 118296,
-      "sha256": "1c592d0598f3036465ac2b2bb550e14abc83fc7ce2127722b8db9ac59f6ccca0"
+      "bytes": 118503,
+      "sha256": "6877bd79fb96eac34f5d859341c52ed8047a95b477b04feccd3c7423f5b6d43d"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/specification.ts",
@@ -4745,8 +4745,8 @@
     },
     {
       "file": "packages/shared-types/src/request-read.ts",
-      "bytes": 942,
-      "sha256": "63610241e757fc274f692b4db23a02ae61bb997970ba23fa83da5db3d5a71164"
+      "bytes": 1067,
+      "sha256": "0ad59d4657172110842c0c34effeecac4407707d27ae53a4698ae3734e2883b9"
     },
     {
       "file": "packages/shared-types/src/retired-water.ts",

@@ -5,6 +5,7 @@ import { ExperimentRefSchema } from "@finnor/epistemic-runtime";
 import { CapabilityRequestSchema, PywhyAssessmentRequestSchema } from "../packages/orchestration/src/capabilities/contracts";
 import { NangoConnectInputSchema } from "../packages/orchestration/src/capabilities/nango-bindings";
 import { PlannerActivationRequestSchema } from "../packages/orchestration/src/capabilities/planner-activation";
+import { requestSchema as InvestigationRequest } from "../packages/private-equity/src/investigation/evidence";
 import { IcArtifactPacketRequestSchema } from "../packages/private-equity/src/ic-artifact-packet";
 import { SharedWorkOperations, SharedWorkOperationSchemas } from "../packages/private-equity/src/project-z/z1-shared-work/api";
 import { VIABILITY_OPERATIONS, VIABILITY_OPERATION_SCHEMAS } from "../packages/private-equity/src/project-z/z3-viability/api";
@@ -550,6 +551,13 @@ const paths = {
     { name: "export", in: "query", schema: { type: "string", enum: ["valuation-brief"] } },
   ], responses: { "200": { description: "Authorized Work, current review or non-executable financial evidence from a completed read-only Work." },
     "400": { description: "Invalid question" }, "404": { description: "Review unavailable" } } } },
+  "/api/works/{id}/investigation": { post: {
+    security: secured, parameters: [documentIdParameter], requestBody: json(InvestigationRequest),
+    description: "Read-only Work analysis. Recipients can model supplied USD assumptions. Current deal exhibits require owner and source access.",
+    responses: { "200": { description: "Conditional findings, evidence, calculations, objections and reversal conditions. No execution authority." },
+      "400": { description: "Invalid scenario" }, "404": { description: "Work or evidence unavailable" },
+      "409": { description: "Work changed during the read" } },
+  } },
   "/api/works/{id}/execution": { get: { security: secured, parameters: [documentIdParameter], responses: { "200": { description: "Exact Work execution projection" } } } },
   "/api/works/{id}/replay": { get: { security: secured, parameters: [documentIdParameter], responses: { "200": { description: "Exact Work causal replay" } } } },
   "/api/works/{id}/objective": {
