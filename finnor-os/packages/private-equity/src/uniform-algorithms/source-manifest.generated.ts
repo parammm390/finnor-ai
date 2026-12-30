@@ -7188,7 +7188,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/strategy-operations.ts",
-      "sha256": "694df151ad404596cf389e9e8e90a2f3950668eccaa84c4a457df7119055b6b6"
+      "sha256": "c726e5ad7943dd4eb461d991f722bf59a89c611bb18e84ac06e10c9852481c3e"
     },
     {
       "path": "finnor-os/packages/orchestration/src/strategy-production.ts",
@@ -7267,5 +7267,5 @@ export default {
       "sha256": "314e578618d1ff1d0c6ce7ef493c4ab0b747724418e798f41d1c09579923cce6"
     }
   ],
-  "sourceDigest": "d9884196a5aed4264f5b22f1ac91168a812c4bdfe83ff08e2b318dd873cf17b1"
+  "sourceDigest": "e0c4a09d9751cb494267f1965331b73abd024d9982f4f1cbe967e2cb7398a980"
 } as const;

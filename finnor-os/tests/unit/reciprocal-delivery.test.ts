@@ -336,3 +336,28 @@ it("recalculates the whole portfolio when an observation disqualifies the best p
   expect(result.production?.exchange?.orders).toEqual(["n1","n2"]);
   expect(result.production?.exchange?.conditionalNet).toBe("114");
 });
+
+it("compares source identities as UUIDs and retains vetoes on measurement feeds in either order",()=>{
+  const source="bd76e2fc-8729-4a04-bbab-cfd7feb42742", version="928a415e-5df3-4dfd-9215-54ee7f9e9429";
+  const remote="4d982171-4963-4bc6-af71-eeaa5e681ea8", edition="adf452d5-15a4-40d7-be21-69953435320a";
+  const snapshot=lab();
+  Object.assign(snapshot.batches[0]!,{requires:[{source:remote,key:"lift",unit:"kg",minimum:"8"}]});
+  const counter={key:"lift",unit:"kg",lower:"8",upper:"9",observedAt:at(1),through:at(15),forVersion:version};
+  const sensor={source:remote,version:edition,snapshot:{companyId,currency:"EUR",validUntil:at(20),operatingReadings:[counter]}};
+  const book={source,version,snapshot};
+  const quote=(xs:Parameters<typeof readOperations>[1])=>{
+    const data=readOperations(m,xs,now);
+    return data && productionProposal(data,m,now,availableHeadroom(m))?.production;
+  };
+  const veto={...sensor,exchangeRefused:true};
+  for(const xs of [[book,veto],[veto,book]]) {
+    const p=quote(xs);
+    expect(p?.preferred.net).toBe("122");
+    expect(p?.exchange).toBeUndefined();
+  }
+  expect(quote([{...book,source:remote.toUpperCase()},sensor])).toBeUndefined();
+  expect(quote([book,{...sensor,version:version.toUpperCase()}])).toBeUndefined();
+  expect(quote([book,{...sensor,source:remote.toUpperCase()}])?.exchange?.conditionalNet).toBe("158");
+  const other={...counter,lower:"0",upper:"1",forVersion:version.toUpperCase()};
+  expect(quote([book,{...sensor,snapshot:{...sensor.snapshot,operatingReadings:[other,counter]}}])?.exchange).toBeUndefined();
+});

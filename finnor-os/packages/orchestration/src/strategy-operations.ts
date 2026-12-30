@@ -143,17 +143,20 @@ export function readOperations(m: AcceptedMandate, sources: OperatingSource[], n
     versions: [], validUntil: m.period.endAt };
   const feeds = new Map<string,{version:string; sheet:z.infer<typeof measurements>}>();
   const registers: { source?: string; version:string; sheet:Sheet }[] = [];
+  // Source identities are database UUIDs, regardless of text casing.
+  // Carry a historical veto even if this edition only reports readings.
+  if (!unique(sources.flatMap(s => s.source ? [s.source.toLowerCase()] : []))) return;
   for (const { source, version, snapshot, exchangeRefused } of sources) {
+    if (exchangeRefused) data.exchangeRefused = true;
     if (snapshot && typeof snapshot === "object" && Object.hasOwn(snapshot,"operatingReadings")) {
       const parsed = measurements.safeParse(snapshot);
       if (!parsed.success || !source || !z.uuid().safeParse(source).success ||
-          !z.uuid().safeParse(version).success || feeds.has(source) ||
+          !z.uuid().safeParse(version).success ||
           parsed.data.companyId !== m.basis.companyId || parsed.data.currency !== m.reportingCurrency) return;
-      feeds.set(source,{version,sheet:parsed.data});
+      feeds.set(source.toLowerCase(),{version,sheet:parsed.data});
       data.versions.push(version);
       continue;
     }
-    if (exchangeRefused) data.exchangeRefused = true;
     const parsed = sheets.safeParse(flatRegister(snapshot) ?? snapshot);
     if (!parsed.success) return;
     const sheet = parsed.data;
@@ -172,7 +175,7 @@ export function readOperations(m: AcceptedMandate, sources: OperatingSource[], n
     data.terms.push(...sheet.terms ?? []);
   }
   const { stock, batches, orders, movements, terms, versions } = data;
-  if (!versions.length || versions.length > 8 || !unique(versions) || !orders.length ||
+  if (!versions.length || versions.length > 8 || !unique(versions.map(v => v.toLowerCase())) || !orders.length ||
       stock.length > 64 || terms.length > 32 || movements.length > 128 || batches.length + orders.length > 32 ||
       !unique([...orders,...batches].map(x => x.id)) || !unique(stock.map(x => x.sku)) ||
       !unique(terms.map(x => x.id)) || !unique(movements.map(x => x.batch + ":" + x.sku)) ||
@@ -185,11 +188,10 @@ export function readOperations(m: AcceptedMandate, sources: OperatingSource[], n
   // removes that financing option, not the underlying funded business.
   const checks: NonNullable<Operations["checks"]> = [];
   for (const {source,version,sheet} of registers) {
-    if (source && feeds.has(source)) return;
     const check = (target:"job"|"exchange", id:string, through:string, rules:z.infer<typeof requires>) => {
       for (const rule of rules ?? []) {
-        const feed = feeds.get(rule.source);
-        const rows = feed?.sheet.operatingReadings.filter(r => r.forVersion === version && r.key === rule.key);
+        const feed = feeds.get(rule.source.toLowerCase());
+        const rows = feed?.sheet.operatingReadings.filter(r => r.forVersion.toLowerCase() === version.toLowerCase() && r.key === rule.key);
         const r = rows?.length === 1 ? rows[0] : undefined;
         const base = {...rule,target,id,forVersion:version};
         if (!source || !z.uuid().safeParse(source).success || !feed || !r ||
