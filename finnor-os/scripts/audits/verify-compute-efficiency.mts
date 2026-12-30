@@ -92,7 +92,7 @@ try {
     return { coldInputs, warmInputs: providerInputs - coldInputs, coldMs, warmMs };
   }
   async function repeatedBatch(count: number, distinct: number) {
-    const samples = [];
+    const samples: Awaited<ReturnType<typeof batch>>[] = [];
     for (let run = 0; run < 7; run++) samples.push(await batch(count, distinct, run));
     assert(samples.every(s => s.coldInputs === samples[0]!.coldInputs && s.warmInputs === 0));
     return { count, distinct, coldInputs: samples[0]!.coldInputs, warmInputs: 0,
