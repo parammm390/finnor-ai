@@ -48,7 +48,12 @@ export type OperatingRule = ThresholdRule & { margin?: Margin };
 export function marginValue(m: Margin, x: number[]) {
   const inputs = [1n, ...x.map(BigInt)];
   function evaluate(p: MarginProgram, unit: bigint) {
-    const numerator = p.terms.reduce((n, [c, i, j]) => n + BigInt(c) * inputs[i]! * inputs[j]!, 0n);
+    let numerator = p.terms.reduce((n, [c, i, j]) => n + BigInt(c) * inputs[i]! * inputs[j]!, 0n);
+    if (p.hinge) {
+      const [index,knot,slope] = p.hinge;
+      const delta = inputs[index]! - BigInt(knot)*unit;
+      if (delta > 0n) numerator += BigInt(slope)*delta*unit;
+    }
     return { numerator, denominator: BigInt(p.scale) * unit * unit };
   }
   if (!m.parent) return evaluate(m.program, 1n);
@@ -97,8 +102,9 @@ export function describeRule(rule: OperatingRule, features: string[]) {
   if (rule.margin) {
     const names = ["", ...features.map(name => "[" + name + "]"), "prior"];
     const show = (p: MarginProgram) => {
-      const sum = p.terms.map(([c, i, j]) =>
+      const linear = p.terms.map(([c, i, j]) =>
         [String(c), names[i], names[j]].filter(Boolean).join(" × ")).join(" + ").replaceAll("+ -", "− ");
+      const sum = p.hinge ? linear + " + " + p.hinge[2] + " × max(0, " + names[p.hinge[0]] + " − (" + p.hinge[1] + "))" : linear;
       return p.scale === 1 ? sum : "(" + sum + ") / " + p.scale;
     };
     const { parent, program } = rule.margin;
@@ -338,9 +344,11 @@ function replay(test: OperatingTest, batch: CostBatch, seen: Set<string>) {
     if (duplicate) repeated++;
     const value = lower(r, error);
     const gain = duplicate ? Math.min(0, value) : value;
-    universal += gain;
-    universalSafe &&= r.intact;
     const route = useAlternative(rule, r.x);
+    // On skipped rows the rival alone receives the outcome. A copy cannot
+    // supply additional evidence that our choice to skip saved money.
+    universal += !route && duplicate ? Math.max(0,value) : gain;
+    universalSafe &&= r.intact;
     if (rule.margin) {
       const { numerator, denominator } = marginValue(rule.margin, r.x);
       if (numerator !== BigInt(value) * denominator) errors++;

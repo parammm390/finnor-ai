@@ -52,6 +52,8 @@ async function runFrame(value: unknown, deadlineAt: number, signal?: AbortSignal
 // possible extension is one previously learned scalar, never a callable.
 const factor = z.number().int().min(0).max(7);
 const marginProgram = z.strictObject({
+    hinge: z.tuple([factor.min(1), z.number().int().min(-1e12).max(1e12),
+        z.number().int().min(-1e9).max(1e9).refine(n => n !== 0)]).optional(),
     scale: z.number().int().min(1).max(1e6),
     terms: z.array(z.tuple([z.number().int().min(-1e9).max(1e9).refine(n => n !== 0), factor, factor])).min(1).max(12),
 });
@@ -60,6 +62,7 @@ const coordinates = z.array(z.number().int().min(-1e12).max(1e12)).min(1).max(6)
 
 function checkedMargin(program: MarginProgram, width: number) {
     const result = marginProgram.parse(program);
+    if (result.hinge && (result.hinge[0] > width || result.terms.some(t=>t[1] !== 0))) throw Error("MARGIN_HINGE");
     const keys = new Set<string>();
     for (const [, i, j] of result.terms) {
         const key = i + "/" + j;
@@ -74,7 +77,7 @@ export async function deriveMargin(rows: number[][], parent: MarginProgram | nul
     const width = samples[0]!.length - 1;
     if (!samples.every(row => row.length === width + 1)) throw Error("MARGIN_WIDTH");
     const value = await runFrame({ kind: "derive_margin", rows: samples, parent: parent && checkedMargin(parent, width) }, deadline);
-    const fit = z.strictObject({ attempts: z.array(z.number().int().min(2).max(28)).max(2), program: marginProgram.nullable() }).parse(value);
+    const fit = z.strictObject({ attempts: z.array(z.number().int().min(2).max(28)).max(8), program: marginProgram.nullable() }).parse(value);
     if (fit.program) checkedMargin(fit.program, width + Number(!!parent));
     return fit;
 }
