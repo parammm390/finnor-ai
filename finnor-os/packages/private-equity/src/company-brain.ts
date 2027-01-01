@@ -40,7 +40,7 @@ import {
   type WorkforceBrainObjectType,
 } from "./company-brain-types";
 import { createCompanyBrainEdge } from "./company-brain-relationships";
-import { coreRef, peRef, worldRootObjectRef, readCompanyBrainRoots, MAX_SEARCH_RESULTS } from "./company-brain-roots";
+import { coreRef, peRef, worldRootObjectRef, readCompanyBrainRoots, validateCompanyBrainPerimeter, MAX_SEARCH_RESULTS } from "./company-brain-roots";
 import {
   PE_ENTITY_TYPES,
   PeDomainError,
@@ -49,6 +49,8 @@ import {
   type PeWorldRootRef,
   type PeWorldState,
 } from "./types";
+
+export { normalizePerimeterId, validateCompanyBrainPerimeter } from "./company-brain-roots";
 
 const DEFAULT_MAX_NODES = 2_000;
 const DEFAULT_MAX_EDGES = 5_000;
@@ -1064,6 +1066,11 @@ async function assembleCompanyBrainSourceBundle<Work extends WorkGraphRead>(
     : input.validAt || input.knowledgeAt
       ? { validAt: input.validAt, knowledgeAt: input.knowledgeAt ?? input.asOf }
       : input.asOf, client);
+  const perimeter = { tenantId: ctx.auth.tenantId, root: input.root };
+  if (!validateCompanyBrainPerimeter(perimeter, { tenantId: perimeter.tenantId, root: world.root }) ||
+      world.beliefView && !validateCompanyBrainPerimeter(perimeter, world.beliefView)) {
+    throw new PeDomainError("PE_ENTITY_NOT_FOUND", "PE world root was not found in the authenticated tenant");
+  }
   const statuses: NonNullable<CompanyBrainSourceBundle["sourceStatus"]> = [{ owner: "P1 Private Equity world", status: world.temporalCompleteness.status === "complete" ? "complete" : "partial", ...(world.temporalCompleteness.reasons.length ? { reason: world.temporalCompleteness.reasons.join("; ") } : {}) }];
   const investmentCaseIds = [...new Set(world.investmentCases.map((row) => text(row.id)).filter((id): id is string => Boolean(id)))].slice(0, 50);
   const historical = input.asOf !== undefined || input.validAt !== undefined || input.knowledgeAt !== undefined;
