@@ -45,47 +45,47 @@ const parse = (text: string): Record<string, unknown> => {
   return body as Record<string, unknown>
 }
 export function InstitutionCompositionPanel({ workId, root }: { workId: string; root: PeWorldRootRef }) {
-  const scope = usePrivateRequestScope(JSON.stringify(["institution-composition", workId, root.entityType, root.entityId]))
+  const { key: scopeKey, allowed, isCurrent } = usePrivateRequestScope(JSON.stringify(["institution-composition", workId, root.entityType, root.entityId]))
   const [stored, setStored] = useState<{ scope: string; value: Projection } | null>(null)
   const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null)
   const [revision, setRevision] = useState(0)
   const [requestDraft, setRequestDraft] = useState<{ scope: string; text: string } | null>(null)
   const [profileDraft, setProfileDraft] = useState<{ scope: string; text: string } | null>(null)
-  const requestText = requestDraft?.scope === scope.key ? requestDraft.text : ""
-  const profileText = profileDraft?.scope === scope.key ? profileDraft.text : ""
-  const setRequestText = (text: string) => setRequestDraft({ scope: scope.key, text })
-  const setProfileText = (text: string) => setProfileDraft({ scope: scope.key, text })
-  const value = scope.allowed && stored?.scope === scope.key ? stored.value : null
+  const requestText = requestDraft?.scope === scopeKey ? requestDraft.text : ""
+  const profileText = profileDraft?.scope === scopeKey ? profileDraft.text : ""
+  const setRequestText = (text: string) => setRequestDraft({ scope: scopeKey, text })
+  const setProfileText = (text: string) => setProfileDraft({ scope: scopeKey, text })
+  const value = allowed && stored?.scope === scopeKey ? stored.value : null
   useEffect(() => {
     let active = true
-    const key = scope.key
+    const key = scopeKey
     setStored(null); setError(null); setBusy(false)
-    if (!scope.allowed) return
+    if (!allowed) return
     void centropyPost<Projection>("company-brain/institution-link-projection", { workId, root }).then(result => {
       if (result.workId !== workId || result.root.entityType !== root.entityType || result.root.entityId !== root.entityId)
         throw Error("The institution composition did not match this original Work and root")
-      if (active && scope.isCurrent(key)) setStored({ scope: key, value: result })
+      if (active && isCurrent(key)) setStored({ scope: key, value: result })
     }).catch(cause => {
-      if (active && scope.isCurrent(key)) setError(cause instanceof CentropyApiError
+      if (active && isCurrent(key)) setError(cause instanceof CentropyApiError
         && (cause.details as { code?: string } | undefined)?.code === "Z5_ORDINARY_DEVELOPMENT_PROFILE_REQUIRED"
         ? "Ordinary-development composition is not enabled. No installed or protected qualification is claimed."
         : "The current permitted institution composition is unavailable. No stored result may be used.")
     })
     return () => { active = false }
-  }, [workId, root, revision, scope.allowed, scope.key, scope.isCurrent])
-  useEffect(() => { setRequestDraft(null); setProfileDraft(null) }, [scope.key])
+  }, [workId, root, revision, allowed, scopeKey, isCurrent])
+  useEffect(() => { setRequestDraft(null); setProfileDraft(null) }, [scopeKey])
   async function act(operation: keyof typeof actionRoutes, input: Record<string, unknown>) {
-    const key = scope.key
-    if (!scope.allowed || !scope.isCurrent(key) || busy) return
+    const key = scopeKey
+    if (!allowed || !isCurrent(key) || busy) return
     setBusy(true); setError(null); setStored(null)
     try {
       const originalPlan = operation === "policies/composition-plan"
       await centropyPost(actionRoutes[operation],
         originalPlan ? input : { ...input, workId, root })
-      if (scope.isCurrent(key)) setRevision(n => n + 1)
+      if (isCurrent(key)) setRevision(n => n + 1)
     } catch {
-      if (scope.isCurrent(key)) setError("The original owner refused or could not finish this action. Reload before retrying. Old obligations and committed costs remain.")
-    } finally { if (scope.isCurrent(key)) setBusy(false) }
+      if (isCurrent(key)) setError("The original owner refused or could not finish this action. Reload before retrying. Old obligations and committed costs remain.")
+    } finally { if (isCurrent(key)) setBusy(false) }
   }
   async function submit() {
     try {
@@ -100,7 +100,7 @@ export function InstitutionCompositionPanel({ workId, root }: { workId: string; 
     <h4>Institution composition</h4>
     <p>Fixed, separately admitted finite components only. A checked compatible context is conditional, not maximally permissive, inevitable, protected or a financial action.</p>
     <p>Old S6 obligations, UNKNOWN, original S5 reservation and remaining deadline survive replacement, cancellation and recovery.</p>
-    <button type="button" disabled={!scope.allowed || busy} onClick={() => setRevision(n => n + 1)}>Reload composition</button>
+    <button type="button" disabled={!allowed || busy} onClick={() => setRevision(n => n + 1)}>Reload composition</button>
     {busy ? <p role="status">Waiting for the original owner. A timeout does not undo a debit.</p> : null}
     {error ? <p role="alert">{error}</p> : null}
     {value?.requests.length === 0 ? <p>No composition request is recorded for this exact Work.</p> : null}
@@ -149,7 +149,7 @@ export function InstitutionCompositionPanel({ workId, root }: { workId: string; 
       <button type="button" disabled={busy || row.status === "CANCELLED"} onClick={() => void act("institution-link-cancel", { requestId: row.requestId })}>Cancel future linking, retain liabilities</button>
       <button type="button" disabled={busy || row.status === "REVOKED"} onClick={() => void act("institution-contract-revoke", { profileRef: row.profileRef, reason: "OWNER_REQUESTED_REVOKE" })}>Revoke this fixed contract</button>
     </article>)}
-    {scope.allowed ? <details><summary>Link existing native component contracts</summary>
+    {allowed ? <details><summary>Link existing native component contracts</summary>
       <p>Use only references from the original Work. This form cannot create a mandate, assignment, reservation, component admission or signer. Every physical retry uses the original remaining allowance.</p>
       <label>Existing S8 profile source reference (JSON)<textarea maxLength={65536} value={profileText} onChange={e => setProfileText(e.target.value)} /></label>
       <button type="button" disabled={busy} onClick={() => { try { void act("institution-contract-register", { sourceRef: parse(profileText) }) } catch { setError("Supply an existing authenticated S8 profile reference.") } }}>Register existing S8 profile</button>

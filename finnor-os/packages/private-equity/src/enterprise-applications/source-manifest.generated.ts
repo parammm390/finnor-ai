@@ -244,7 +244,7 @@ export default {
     },
     {
       "path": "package-lock.json",
-      "sha256": "0a882eeb68b84a1abc04f6d575537b5b24f96100cc82ad800b599f5116e4c8ba"
+      "sha256": "fcefcf3f401323d7b2ee1b8dee921094c6895b8b214e489b9566d72ce8ba3680"
     },
     {
       "path": "finnor-os/scripts/x3/stamp-source.mts",

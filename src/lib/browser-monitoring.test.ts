@@ -6,8 +6,17 @@ vi.mock("./browser-monitoring", () => ({ browserMonitoring: sdk }))
 
 afterEach(() => {
   vi.unstubAllEnvs()
+  vi.unstubAllGlobals()
   vi.clearAllMocks()
   vi.resetModules()
+})
+
+test("the browser skips reporting when only a server DSN is configured", async () => {
+  vi.stubGlobal("window", {})
+  vi.stubEnv("SENTRY_DSN", "https://server@example.invalid/2")
+  vi.stubEnv("NEXT_PUBLIC_SENTRY_DSN", "")
+  const { browserMonitoring } = await vi.importActual<typeof import("./browser-monitoring")>("./browser-monitoring")
+  expect(browserMonitoring).toBeUndefined()
 })
 
 test("the EC2 browser build uses the public destination and certified commit", async () => {

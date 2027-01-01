@@ -24,8 +24,9 @@ export function DecisionAtlasReview({workId,root}:{workId:string;root:{entityTyp
   activeScope.current=scope
   const current=allowed&&context?.scope===scope?context.value:null
   const currentBuild=allowed&&build?.scope===scope?build.value:null
+  const buildStatus = currentBuild?.status
   const currentQuery=allowed&&query?.scope===scope&&query.value.buildId===currentBuild?.buildId&&
-    !["CANCELLED","FAILED","INVALIDATED"].includes(currentBuild?.status??"INVALIDATED")&&
+    !["CANCELLED","FAILED","INVALIDATED"].includes(buildStatus??"INVALIDATED")&&
     query.value.parameterRef.contentDigest===current?.parameters?.ref.contentDigest?query.value:null
   const cell=currentBuild?.atlas?acceptedCellView(currentBuild.atlas,currentQuery?.cellId??null):null
   const predicateText=(p:{expression:{a:string[];b:string};relation:"LE"|"LT"|"EQ"|"GT"})=>
@@ -65,16 +66,21 @@ export function DecisionAtlasReview({workId,root}:{workId:string;root:{entityTyp
         try{await refresh(n)}catch{if(epoch.current===n&&activeScope.current===scope){clear();setNotice("Current access or owner binding changed. Private values cleared.")}}
         finally{reading=false}
       }
-      if(!stopped)timer=setTimeout(()=>void tick(),currentBuild&&["QUEUED","RUNNING"].includes(currentBuild.status)?1000:10000)
+      if(!stopped)timer=setTimeout(()=>void tick(),buildStatus === "QUEUED" || buildStatus === "RUNNING"?1000:10000)
     }
-    const invalid=()=>{epoch.current++;clear();if(document.visibilityState==="visible")void tick()}
+    const cancelReads = () => { epoch.current++ }
+    const invalid = () => {
+      cancelReads()
+      clear()
+      if (document.visibilityState === "visible") void tick()
+    }
     const off=onBusinessInvalidation(signal=>{
       if(signal.path?.startsWith("decision-atlases/"))return
       if(signal.tags.some(tag=>["authority","work","source","company-brain"].includes(tag)))invalid()
     })
     document.addEventListener("visibilitychange",invalid);window.addEventListener("pagehide",invalid);void tick()
-    return()=>{stopped=true;epoch.current++;clearTimeout(timer);off();document.removeEventListener("visibilitychange",invalid);window.removeEventListener("pagehide",invalid)}
-  },[allowed,refresh,clear,scope,currentBuild?.status])
+    return()=>{stopped=true;cancelReads();clearTimeout(timer);off();document.removeEventListener("visibilitychange",invalid);window.removeEventListener("pagehide",invalid)}
+  },[allowed,refresh,clear,scope,buildStatus])
   async function run(fn:(n:number)=>Promise<void>){
     if(!allowed||writing.current)return
     writing.current=true;setBusy(true);const n=++epoch.current;setQuery(null)

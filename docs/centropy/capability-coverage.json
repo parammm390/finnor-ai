@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2027-01-01T22:49:41.721Z",
-  "sourceBaseCommit": "bfb1dc42ac00f6c2f2dab5774f50c9ef23b3bbee",
+  "generatedAt": "2027-01-01T23:01:25.778Z",
+  "sourceBaseCommit": "d55d707b944350eba32090f135438f60bd3b3207",
   "manifestSha256": "a78edea3f553431df2df3176c14a9bc72715937c10abcef83a22653272c9d48f",
   "formsSha256": "d4e244130c6f632b2f2ec5c1788f0b8d38af4343f462b611bc756417d3637538",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -1812,7 +1812,7 @@
       },
       {
         "file": "src/components/centropy/canvas/DecisionAtlasReview.tsx",
-        "sha256": "b7935f41499a3d0ed9d8ee813969a2812e042710c680c6e8f15793b4aa614c56"
+        "sha256": "cb32979167472e928a0d9e5bb40c6093adda48b599c0705b103fc3a7b31a98f7"
       },
       {
         "file": "src/components/centropy/canvas/decision-atlas-view.ts",
@@ -2300,7 +2300,7 @@
       },
       {
         "file": "src/components/centropy/world/ConfidentialComputationPanel.tsx",
-        "sha256": "5c167d820413119387abcc80427b3bb7368fbfa4e5c0097f53f062679826f196"
+        "sha256": "eac7c7cff2fe293402f2addec5b9b1b6bd28c81949d7c949d1c210a33801a586"
       },
       {
         "file": "src/components/centropy/world/ViabilityPanel.tsx",
@@ -2316,7 +2316,7 @@
       },
       {
         "file": "src/components/centropy/world/InstitutionCompositionPanel.tsx",
-        "sha256": "d0f477e20e19d826a5c3e1ce2232ee1672a40b6b76fbc9d0415b22114967a88c"
+        "sha256": "54a8bc1b45f23f74463cef8372c6ef02ead4d84448aa6bf088df906ed69a2902"
       },
       {
         "file": "src/components/centropy/world/RealWorldServicePanel.tsx",
@@ -33853,7 +33853,7 @@
           "file": "src/components/centropy/canvas/DecisionAtlasReview.tsx",
           "route": "decision-atlases/build",
           "method": "POST",
-          "line": 95,
+          "line": 101,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -33919,7 +33919,7 @@
           "file": "src/components/centropy/canvas/DecisionAtlasReview.tsx",
           "route": "decision-atlases/cancel",
           "method": "POST",
-          "line": 136,
+          "line": 142,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -33982,7 +33982,7 @@
           "file": "src/components/centropy/canvas/DecisionAtlasReview.tsx",
           "route": "decision-atlases/context",
           "method": "POST",
-          "line": 37,
+          "line": 38,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -34104,7 +34104,7 @@
           "file": "src/components/centropy/canvas/DecisionAtlasReview.tsx",
           "route": "decision-atlases/parameters",
           "method": "POST",
-          "line": 104,
+          "line": 110,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -34170,7 +34170,7 @@
           "file": "src/components/centropy/canvas/DecisionAtlasReview.tsx",
           "route": "decision-atlases/query",
           "method": "POST",
-          "line": 111,
+          "line": 117,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -34233,7 +34233,7 @@
           "file": "src/components/centropy/canvas/DecisionAtlasReview.tsx",
           "route": "decision-atlases/read",
           "method": "POST",
-          "line": 48,
+          "line": 49,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -34299,7 +34299,7 @@
           "file": "src/components/centropy/canvas/DecisionAtlasReview.tsx",
           "route": "decision-atlases/register",
           "method": "POST",
-          "line": 88,
+          "line": 94,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
@@ -34365,7 +34365,7 @@
           "file": "src/components/centropy/canvas/DecisionAtlasReview.tsx",
           "route": "decision-atlases/select",
           "method": "POST",
-          "line": 158,
+          "line": 164,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         }
       ],
