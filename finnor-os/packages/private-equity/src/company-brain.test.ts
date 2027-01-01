@@ -22,10 +22,20 @@ import {
   resolvePeOperatingContext,
   searchCompanyBrainProjection,
   traverseCompanyBrain,
+  validateCompanyBrainPerimeter,
 } from "./company-brain";
 import type { PeWorldState } from "./types";
 
 const at = "2026-09-11T12:00:00.000Z";
+
+it("keeps the authenticated tenant and single typed root at the Company Brain boundary", () => {
+  const perimeter = { tenantId: "tenant-a", root: { entityType: "external_organization", entityId: "company-a" } } as const;
+  expect(validateCompanyBrainPerimeter(perimeter, { tenantId: " TENANT-A ", root: { ...perimeter.root, entityId: "COMPANY-A" } })).toBe(true);
+  expect(validateCompanyBrainPerimeter(perimeter, { ...perimeter, tenantId: "tenant-b" })).toBe(false);
+  expect(validateCompanyBrainPerimeter(perimeter, { ...perimeter, root: { ...perimeter.root, entityId: "company-b" } })).toBe(false);
+  expect(validateCompanyBrainPerimeter(perimeter, { ...perimeter, root: { ...perimeter.root, entityType: "pe_fund" } })).toBe(false);
+  expect(validateCompanyBrainPerimeter({ ...perimeter, tenantId: " " }, { ...perimeter, tenantId: " " })).toBe(false);
+});
 
 function refFor(qualified: CompanyBrainQualifiedType, id = "11111111-1111-4111-8111-111111111111"): CompanyBrainObjectRef {
   const [namespace, type] = qualified.split(":");

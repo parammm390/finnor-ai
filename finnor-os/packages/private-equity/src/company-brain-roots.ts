@@ -1,10 +1,26 @@
 import type { CompanyBrainObjectRef, CompanyBrainSearchResult, CoreBrainObjectType } from "./company-brain-types";
 import { withTenantClientTransaction } from "@finnor/db";
-import { PRIVATE_EQUITY_VERTICAL_KEY, PeDomainError, type PeEntityType, type PeMutationContext, type PeWorldRootRef } from "./types";
+import { PE_WORLD_ROOT_TYPES, PRIVATE_EQUITY_VERTICAL_KEY, PeDomainError, type PeEntityType, type PeMutationContext, type PeWorldRootRef } from "./types";
 import type { PeClient, SqlRow } from "./repository";
 import { authorizeBeliefResources } from "./belief-authorization";
 
 export const MAX_SEARCH_RESULTS = 100;
+
+export function normalizePerimeterId(id: string): string {
+  return id.trim().toLowerCase();
+}
+
+type BrainPerimeter = { tenantId: string; root: PeWorldRootRef };
+
+export function validateCompanyBrainPerimeter(expected: BrainPerimeter, observed: {
+  tenantId: string; root: { entityType: string; entityId: string };
+}): boolean {
+  const tenant = normalizePerimeterId(expected.tenantId);
+  const root = normalizePerimeterId(expected.root.entityId);
+  return Boolean(tenant && root && PE_WORLD_ROOT_TYPES.includes(expected.root.entityType) &&
+    tenant === normalizePerimeterId(observed.tenantId) &&
+    expected.root.entityType === observed.root.entityType && root === normalizePerimeterId(observed.root.entityId));
+}
 
 export function peRef(type: PeEntityType, id: string): CompanyBrainObjectRef {
   return { namespace: "private_equity", owner: "@finnor/private-equity", type, id };
