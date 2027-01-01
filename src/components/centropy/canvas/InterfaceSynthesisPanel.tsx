@@ -1,15 +1,15 @@
 "use client"
 
 import {useCallback,useEffect,useRef,useState,type FormEvent} from 'react'
-import {useCentropyAuth as useJarvisAuth} from '@/components/centropy/lib/centropy-auth'
-import {centropyPost as jarvisPost,CentropyApiError as JarvisApiError} from '@/components/centropy/lib/api'
+import {useCentropyAuth} from '@/components/centropy/lib/centropy-auth'
+import {centropyPost,CentropyApiError} from '@/components/centropy/lib/api'
 import {readInterfaceProjection,downloadInterfaceModule,type CurrentInterface,type InterfaceOperation} from './interface-client'
 const labels:Record<CurrentInterface['status'],string>={QUEUED:'Waiting to acquire',RUNNING:'Acquiring and checking',PROTOTYPE:'Prototype, practice is unavailable',
  PRACTICED:'Practice independently verified. Admission is pending.',SUPPORTED_DISPOSABLE:'Supported for the admitted disposable domain only',
  UNKNOWN:'Outcome unknown. Original responsibility is retained.',DISCREPANCY:'Requested and observed effects disagree',FAILED:'Acquisition could not complete',
  CANCELLED:'New work cancelled. Original attempts are retained.',QUARANTINED:'Quarantined, the old interface is not current'}
 export function InterfaceSynthesisPanel({root,workId,threadId}:{root:{entityType:string;entityId:string};workId:string|null;threadId:string}){
- const {session}=useJarvisAuth()
+ const {session}=useCentropyAuth()
  const identity=[session?.user.id??'signed-out',session?.access_token??'',threadId,root.entityType,root.entityId,workId??'none'].join(':')
  const identityRef=useRef(identity);identityRef.current=identity
  const epoch=useRef(0),inFlight=useRef<{identity:string;sequence:number}|null>(null),container=useRef<HTMLDivElement>(null)
@@ -30,7 +30,7 @@ export function InterfaceSynthesisPanel({root,workId,threadId}:{root:{entityType
    if(sequence!==epoch.current||identityRef.current!==expected)return
    setState({identity:expected,records:data.acquisitions});setMessage(data.acquisitions[0]?labels[data.acquisitions[0].status]:'No interface has been acquired for this Work.')
   }catch(error){
-   if(sequence===epoch.current&&identityRef.current===expected){clear();setMessage(error instanceof JarvisApiError&&[401,403,404].includes(error.status)?'Interface unavailable in the current access scope.':'Current interface could not be verified. No ready claim is shown.')}
+   if(sequence===epoch.current&&identityRef.current===expected){clear();setMessage(error instanceof CentropyApiError&&[401,403,404].includes(error.status)?'Interface unavailable in the current access scope.':'Current interface could not be verified. No ready claim is shown.')}
   }finally{if(inFlight.current===active)inFlight.current=null}
  },[identity,session,workId,root.entityId,root.entityType,clear])
  useEffect(()=>{
@@ -52,13 +52,13 @@ export function InterfaceSynthesisPanel({root,workId,threadId}:{root:{entityType
   if(pending.current?.identity!==identity||pending.current.fingerprint!==fingerprint)pending.current={identity,fingerprint,
    request:{schema:'finnor.p5.acquisition-request.v1',root,workId,sourceAccessId:access,substrate,operation:{...operation,operationId:crypto.randomUUID()},idempotencyKey:crypto.randomUUID(),mode:'ordinary_disposable'}}
   const sequence=++epoch.current,expected=identity,request=pending.current.request;clear();setBusy(true)
-  try{await jarvisPost('company-brain/interface-acquire',request);if(sequence===epoch.current&&identityRef.current===expected)await refresh(sequence)}
-  catch(error){if(sequence===epoch.current&&identityRef.current===expected){clear();setMessage(error instanceof JarvisApiError&&error.status<500?'Acquisition was refused in the current scope or exact domain.':'Acceptance is uncertain. Reload the original Work; do not repeat a possible mutation.')}}
+  try{await centropyPost('company-brain/interface-acquire',request);if(sequence===epoch.current&&identityRef.current===expected)await refresh(sequence)}
+  catch(error){if(sequence===epoch.current&&identityRef.current===expected){clear();setMessage(error instanceof CentropyApiError&&error.status<500?'Acquisition was refused in the current scope or exact domain.':'Acceptance is uncertain. Reload the original Work; do not repeat a possible mutation.')}}
   finally{if(sequence===epoch.current&&identityRef.current===expected)setBusy(false)}
  }
  async function control(operation:'cancel'|'resume'|'reconcile'|'admission'){
   if(!latest)return;const sequence=++epoch.current,expected=identity;clear();setBusy(true)
-  try{await jarvisPost('company-brain/interface-'+operation,{acquisitionId:latest.acquisitionId});if(sequence===epoch.current&&identityRef.current===expected)await refresh(sequence)}
+  try{await centropyPost('company-brain/interface-'+operation,{acquisitionId:latest.acquisitionId});if(sequence===epoch.current&&identityRef.current===expected)await refresh(sequence)}
   catch{if(sequence===epoch.current&&identityRef.current===expected){clear();setMessage('The transition is not confirmed. Original possible effects and costs remain recorded.')}}
   finally{if(sequence===epoch.current&&identityRef.current===expected)setBusy(false)}
  }

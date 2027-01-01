@@ -9,7 +9,7 @@ import { useProductRequest } from "@/components/centropy/product/useProductReque
 import { UnderwritingResponsibility } from "./UnderwritingResponsibility"
 import { UnderwritingSensitivityLab } from "./UnderwritingSensitivityLab"
 import { DecisionSlicePanel } from "./DecisionSlicePanel"
-import { useCentropyAuth as useJarvisAuth } from "@/components/centropy/lib/centropy-auth"
+import { useCentropyAuth } from "@/components/centropy/lib/centropy-auth"
 import { userMessage } from "../lib/user-message"
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
@@ -20,7 +20,7 @@ type ScenarioChange = { nodeId: string; value: UnderwritingValue; baseValue: Und
 type ReviewedChange = { signature: string; baseId: string; changes: ScenarioChange[]; name: string; reason: string }
 
 export function UnderwritingScenarioLab({ workspace, writable, onRefresh, workId = null }: { workspace: UnderwritingWorkspace; writable: boolean; onRefresh: () => void; workId?: string | null }) {
-  const auth = useJarvisAuth()
+  const auth = useCentropyAuth()
   const baseScope = `${auth.session?.user.id ?? "anonymous"}:${workId}:${workspace.investmentCase.id}`
   const baseStorageKey = `finnor-scenario-base:${baseScope}`
   const [baseSelection, setBaseSelection] = useState({ scope: "", id: "" })

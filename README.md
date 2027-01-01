@@ -43,6 +43,10 @@ The Company Brain and Semantic Activity Theater are deterministic read projectio
 | Upgrade audit and Golden Flow evidence | `docs/centropy/`, `docs/release/` |
 | Production release contract | `infra/deployment/production.contract.json` |
 
+## Verification and historical material
+
+Start with the [verification index](verification/README.md) to trace a domain to its owner scripts and retained evidence. The [Centropy history](docs/centropy/history/) holds the old instruction recording and PR decision log.
+
 ## Local development
 
 Use Node.js 22.x and npm. CI pins 22.22.3. Install the root and backend dependencies in their respective directories when working across both.
@@ -66,9 +70,11 @@ node scripts/centropy/run-local-e2e.mjs e2e/centropy-browser-sweep.spec.ts --wor
 
 ## Production
 
-The [production release workflow](.github/workflows/production-release.yml) selects one of two mutually exclusive routes. The Virginia EC2 route stages the root standalone frontend and activates certified web and runtime artifacts through the protected production environment. The Vercel/Fargate route requires explicit `FINNOR_LEGACY_DEPLOY_ENABLED`. The topology fields in [production inputs](infra/deployment/production.contract.json) still describe that legacy route; they do not say what is serving traffic.
+The [production release workflow](.github/workflows/production-release.yml) stages the standalone frontend and activates certified ARM64 artifacts on Virginia EC2. The selector rejects `FINNOR_LEGACY_DEPLOY_ENABLED=true`. Existing Vercel descriptors prevent Git deployments from specified proof branches. Older validators still consume the Vercel and Fargate topology fields in [production inputs](infra/deployment/production.contract.json).
 
-For a delivery claim, inspect the `observed-delivery` receipt from the exact revision's production delivery job. The workflow selects either Virginia EC2 activation or the explicitly enabled legacy route (`FINNOR_LEGACY_DEPLOY_ENABLED`); staging or activation success alone does not prove delivery. Final Phase 8 activation must use the existing privileged retirement protocol and must not bypass blockers with application-side updates.
+The frontend build reads the public Sentry DSN from the GitHub Actions variable `NEXT_PUBLIC_SENTRY_DSN`. Server monitoring uses `SENTRY_DSN` at runtime. Both use the certified commit for release correlation. Each SDK skips initialization when its DSN is absent.
+
+For a delivery claim, inspect the `observed-delivery` receipt from the exact revision's production delivery job. Final Phase 8 activation must use the existing privileged retirement protocol and must not bypass blockers with application-side updates.
 
 The [system contract map](docs/release/system-contract-map.md) lists owners, release gates and historical proof. Verify it with `npm run system:contracts:check`.
 

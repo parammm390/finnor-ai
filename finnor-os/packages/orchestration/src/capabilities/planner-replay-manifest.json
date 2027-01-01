@@ -560,8 +560,8 @@
     },
     {
       "file": "packages/db/columns.ts",
-      "bytes": 2042,
-      "sha256": "cb74503901a91cac095d12699a74534032ad30b2a238fd1eb0860d3d985d9f28"
+      "bytes": 2040,
+      "sha256": "27d6f9c722e930192e4d06928713e99df8be9cb6c0afbea9042ab1aff02f8acd"
     },
     {
       "file": "packages/db/compute-capacity-error.ts",
@@ -695,8 +695,8 @@
     },
     {
       "file": "packages/db/schema.ts",
-      "bytes": 327965,
-      "sha256": "411c5307196efe057ff5bd13dd77be7f0f55661134dd8cd45e238a6d614c100c"
+      "bytes": 327927,
+      "sha256": "e098df1d78574747013742a8cef58c4903f14d759e3c0bcc4fb5177e98f851ee"
     },
     {
       "file": "packages/db/scoped-schema.ts",
@@ -835,8 +835,8 @@
     },
     {
       "file": "packages/epistemic-runtime/src/allocation-solver.py",
-      "bytes": 11283,
-      "sha256": "b5ac17c1f6814f821b00a19226f6ce2680f19053a7d44d4d5cba6bb1817c3847"
+      "bytes": 11307,
+      "sha256": "cb9a0deef84d0fae6755bf4efae48ac7aae8b2b6684a87932393561cdcc646a4"
     },
     {
       "file": "packages/epistemic-runtime/src/allocation-verifier-worker.mjs",
@@ -1925,8 +1925,8 @@
     },
     {
       "file": "packages/orchestration/src/index.ts",
-      "bytes": 128738,
-      "sha256": "34bcd5482728cc1d563c2ba8ab3fd2a007918edc7043177307d89146f28e1d0f"
+      "bytes": 128721,
+      "sha256": "801e9cb4c1228dfdbf42a7c41b9a5167bd32aa3ac7a2d8241910ec93ea2e8b13"
     },
     {
       "file": "packages/orchestration/src/installation-templates.ts",
@@ -1945,8 +1945,8 @@
     },
     {
       "file": "packages/orchestration/src/instruction-trace.ts",
-      "bytes": 20568,
-      "sha256": "c2f544e18fc914d4a863190f140d35f6099767c3313f335775e9ef1c394f2f48"
+      "bytes": 20382,
+      "sha256": "f228cc424c79c56611f8fb6cc5ec32a6e457c150988522012c8af7daa5389748"
     },
     {
       "file": "packages/orchestration/src/interaction-context.ts",
@@ -2220,8 +2220,8 @@
     },
     {
       "file": "packages/orchestration/src/tiering.ts",
-      "bytes": 1609,
-      "sha256": "c34847a83ab262575f55584e5948066a622780e1239b41200e938481f7caf4ee"
+      "bytes": 1607,
+      "sha256": "5519102881146b3f5405ebeacdefdde8829ec0efa4e62bbf2d8ce36db0d7653f"
     },
     {
       "file": "packages/orchestration/src/underwriting-responsibility.ts",
@@ -2290,8 +2290,8 @@
     },
     {
       "file": "packages/policy-schema/src/index.ts",
-      "bytes": 17014,
-      "sha256": "12b10b5ebb3ff2df0ebfb10c7561d3c428f0ac23dad5078ffc60ca792c8aaa4b"
+      "bytes": 16997,
+      "sha256": "a1782f60225a19f024030ae7525afad9fa207e54e6dce3ea183c821b62eed036"
     },
     {
       "file": "packages/presentation-ir/package.json",
@@ -4230,13 +4230,13 @@
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-manifest.generated.ts",
-      "bytes": 311396,
-      "sha256": "fb19f41dc3db01906c925eb975d7db41bbc37105462d8f21a1516ffb1f1b93b2"
+      "bytes": 310908,
+      "sha256": "181397700c1643f2f3086c909429cc4d5f7e09578916cef877a87cfbc393a297"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "bytes": 118296,
-      "sha256": "1c592d0598f3036465ac2b2bb550e14abc83fc7ce2127722b8db9ac59f6ccca0"
+      "bytes": 118132,
+      "sha256": "418aecfcc32662481dec50b726b855eefb41e00af0ebfb9e7d344c0285462d1a"
     },
     {
       "file": "packages/private-equity/src/uniform-algorithms/specification.ts",
@@ -4874,16 +4874,6 @@
       "sha256": "b8505084d97619c4b778d58416929522f3318d6d292abca4f0261cbf1f4e1945"
     },
     {
-      "file": "packages/tools/src/emulators/apply-env-faults.ts",
-      "bytes": 614,
-      "sha256": "0eacf1367e109ddb2b2c3cda00649449f0a49d4a91fc6886196d11aecee5f43b"
-    },
-    {
-      "file": "packages/tools/src/emulators/fault-injection.ts",
-      "bytes": 4717,
-      "sha256": "9d5026e6bfbd09321e3ce9d7977d2ebedf21cdd25c45ed14c864881be922fd58"
-    },
-    {
       "file": "packages/tools/src/errors.ts",
       "bytes": 2301,
       "sha256": "2f247751ea3773b1d54ef4858d59ed5eebb753aa42b35b30c91cc24239e1408b"
@@ -4920,8 +4910,8 @@
     },
     {
       "file": "packages/tools/src/index.ts",
-      "bytes": 1233,
-      "sha256": "f0cb00968fc98ba3ac29e4062e434eed21d2e9a99fedfdbf13052d8e375f2db0"
+      "bytes": 1142,
+      "sha256": "9afd1ee2b0ebf3850c447c105ac3fabe5957742be05d4e41ccfb6c83eed93c67"
     },
     {
       "file": "packages/tools/src/langfuse.ts",
@@ -5195,8 +5185,8 @@
     },
     {
       "file": "packages/workflow-runtime/src/index.ts",
-      "bytes": 807,
-      "sha256": "4ab1682970ab9768ef731894cee8d14a8f225c7e87fc085de5bac0ca5f1fe049"
+      "bytes": 805,
+      "sha256": "5704cee5408e7e36ed0ea770a609120a2087a7e0bf05b649c4e694b3bc792323"
     },
     {
       "file": "packages/workflow-runtime/src/inspection.ts",

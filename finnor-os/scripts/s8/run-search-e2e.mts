@@ -12,7 +12,7 @@ if (!inputPath)
     throw Error('FRESH_NATIVE_S5_OWNER_EVIDENCE_REQUIRED');
 if (process.env.FINNOR_S8_CONSUMER_CONFIG)
     throw Error('FIXED_BASELINE_REQUIRES_UNCHANGED_NATIVE_ROUTE');
-const source = JSON.parse(await readFile(inputPath, 'utf8')), problem = source.issued.problem, out = resolve(process.env.FINNOR_S8_EVIDENCE_DIR ?? '../scope-8/scope-evidence/search-initial');
+const source = JSON.parse(await readFile(inputPath, 'utf8')), problem = source.issued.problem, out = resolve(process.env.FINNOR_S8_EVIDENCE_DIR ?? '../verification/capability-lifecycle/scope-evidence/search-initial');
 await mkdir(out, { recursive: true });
 const paths = (await readdir('packages/capability-evolution/src')).filter(p => /\.(ts|mts)$/.test(p)).map(p => resolve('packages/capability-evolution/src', p)).concat(['scripts/s5/reference.py', 'packages/epistemic-runtime/src/allocation-producer.ts', 'packages/epistemic-runtime/src/allocation-checker.ts', 'scripts/s8/run-search-e2e.mts', 'package-lock.json'].map(p => resolve(p)));
 const snapshot = () => Promise.all(paths.map(async (path) => ({ path, sha256: byteDigest(await readFile(path)) }))), before = await snapshot(), results: any[] = [], startedAt = new Date().toISOString();

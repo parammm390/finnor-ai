@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
-import { centropyPost as jarvisPost } from "@/components/centropy/lib/api"
-import { useCentropyAuth as useJarvisAuth } from "@/components/centropy/lib/centropy-auth"
+import { centropyPost } from "@/components/centropy/lib/api"
+import { useCentropyAuth } from "@/components/centropy/lib/centropy-auth"
 import { onBusinessInvalidation } from "@/components/centropy/lib/business-invalidation"
 import { CapitalAcceptedViewSchema, type CapitalQueryView } from "./capital-program-view"
 import { OriginalChallengeAcceptedSchema, OriginalChallengeViewSchema, type OriginalChallengeView } from "./original-challenge-view"
@@ -17,7 +17,7 @@ const show = (value: unknown) => JSON.stringify(value, null, 2)
 export function OriginalChallengePanel({ query, onRepair, onUnavailable }: {
   query: CapitalQueryView; onRepair: (id: string) => void; onUnavailable: () => void
 }) {
-  const auth = useJarvisAuth(), search = useSearchParams(), router = useRouter(), pathname = usePathname()
+  const auth = useCentropyAuth(), search = useSearchParams(), router = useRouter(), pathname = usePathname()
   const program = query.program!
   const sessionScope = useRef({ token: auth.session?.access_token, version: 0 })
   if (sessionScope.current.token !== auth.session?.access_token)
@@ -39,7 +39,7 @@ export function OriginalChallengePanel({ query, onRepair, onUnavailable }: {
 
   const clear = useCallback(() => { epoch.current++; setLoaded(null); setTerms(""); setBusy(false); writing.current = false }, [])
   const read = useCallback(async (id: string, generation: number, history = false) => {
-    const value = OriginalChallengeViewSchema.parse(await jarvisPost("company-brain/counterexample-read", {
+    const value = OriginalChallengeViewSchema.parse(await centropyPost("company-brain/counterexample-read", {
       searchId: id, ...(history ? { readMode: "ISSUED_HISTORY" } : {}),
     }))
     if (generation !== epoch.current || liveScope.current !== scope || document.visibilityState !== "visible") return null
@@ -126,7 +126,7 @@ export function OriginalChallengePanel({ query, onRepair, onUnavailable }: {
     void act(async generation => {
       const request = { schema: "finnor.m4.challenge-request.v1", workId: query.workId,
         candidate: program.ref, idempotencyKey: crypto.randomUUID(), limits }
-      const accepted = OriginalChallengeAcceptedSchema.parse(await jarvisPost(
+      const accepted = OriginalChallengeAcceptedSchema.parse(await centropyPost(
         parentEvidence ? "company-brain/counterexample-repair-request" : "company-brain/challenge-submit",
         parentEvidence ? { searchId: parentEvidence.searchId, replacement: request } : request))
       if (generation !== epoch.current || liveScope.current !== scope || document.visibilityState !== "visible") return
@@ -152,7 +152,7 @@ export function OriginalChallengePanel({ query, onRepair, onUnavailable }: {
       if (evidence.length > 8) throw Error("Original repair ancestry exceeds eight issued challenge handles.")
       const replacement = { ...query.request, idempotencyKey,
         permitted: { ...query.request.permitted, terms: newTerms }, challengeEvidence: evidence }
-      const accepted = CapitalAcceptedViewSchema.parse(await jarvisPost("company-brain/capital-program-recompile", {
+      const accepted = CapitalAcceptedViewSchema.parse(await centropyPost("company-brain/capital-program-recompile", {
         queryId: query.queryId, idempotencyKey, replacement,
       }))
       if (generation !== epoch.current || liveScope.current !== scope || document.visibilityState !== "visible") return
@@ -171,7 +171,7 @@ export function OriginalChallengePanel({ query, onRepair, onUnavailable }: {
     <button type="button" disabled={busy || spent || !report || current?.status !== "COMPLETED" ||
       current.applicability.status !== "CURRENT"} onClick={repair}>Construct challenged economic repair</button>
     {current && ["QUEUED", "RUNNING"].includes(current.status) ? <button type="button" disabled={busy} onClick={() => void act(async () => {
-      await jarvisPost("company-brain/counterexample-cancel", { searchId: current.searchId })
+      await centropyPost("company-brain/counterexample-cancel", { searchId: current.searchId })
       clear(); setError("Original challenge cancelled. Current values cleared; committed evidence remains with its owner.")
     })}>Cancel original challenge</button> : null}
     {error ? <p role="alert">{error}</p> : null}

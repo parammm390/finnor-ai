@@ -2,8 +2,8 @@
 
 import { useEffect, useRef, useState } from "react"
 import { z } from "zod"
-import { centropyPost as jarvisPost, CentropyApiError as JarvisApiError } from "@/components/centropy/lib/api"
-import { useCentropyAuth as useJarvisAuth } from "@/components/centropy/lib/centropy-auth"
+import { centropyPost, CentropyApiError } from "@/components/centropy/lib/api"
+import { useCentropyAuth } from "@/components/centropy/lib/centropy-auth"
 import type { DecisionSliceRef } from "./decision-slice-view"
 import { userMessage } from "../lib/user-message"
 import "./counterexample.css"
@@ -55,7 +55,7 @@ const limits = { deadlineMs: 30000, maxTargets: 64, maxCells: 128, maxTrials: 51
 export function CounterexamplePanel({ workId, sliceRef, candidateId, writable }: {
   workId: string; sliceRef: DecisionSliceRef; candidateId: string | null; writable: boolean
 }) {
-  const auth = useJarvisAuth()
+  const auth = useCentropyAuth()
   const scope = `${auth.session?.user.id ?? "anonymous"}:${workId}:${sliceRef.contentDigest}:${candidateId}`
   const storageKey = `finnor-m4-search:${scope}`
   const [loaded, setLoaded] = useState<Loaded | null>(null)
@@ -78,7 +78,7 @@ export function CounterexamplePanel({ workId, sliceRef, candidateId, writable }:
   async function read(id: string, ledger = false) {
     const generation = epoch.current
     try {
-      const parsed = View.parse(await jarvisPost(`company-brain/counterexample-${ledger ? "ledger" : "view"}`, { searchId: id }))
+      const parsed = View.parse(await centropyPost(`company-brain/counterexample-${ledger ? "ledger" : "view"}`, { searchId: id }))
       if (parsed.searchId !== id || parsed.identity.workId !== workId ||
         parsed.identity.principalId !== auth.session?.user.id || parsed.identity.sliceRef.contentDigest !== sliceRef.contentDigest ||
         parsed.partialEvidence && (parsed.partialEvidence.candidateIdentity !== parsed.identity.candidateIdentity ||
@@ -125,7 +125,7 @@ export function CounterexamplePanel({ workId, sliceRef, candidateId, writable }:
     try { await action() }
     catch (cause) {
       if (epoch.current === generation) {
-        if (cause instanceof JarvisApiError && [401, 403, 404].includes(cause.status)) discardPrivateView()
+        if (cause instanceof CentropyApiError && [401, 403, 404].includes(cause.status)) discardPrivateView()
         else setError(userMessage(cause, "Bounded challenge refused."))
       }
     }
@@ -140,7 +140,7 @@ export function CounterexamplePanel({ workId, sliceRef, candidateId, writable }:
     const generation = epoch.current, previous = current?.searchId
     await act(async () => {
       const body = request()
-      const response = z.object({ searchId: z.string().uuid() }).parse(await jarvisPost(
+      const response = z.object({ searchId: z.string().uuid() }).parse(await centropyPost(
         `company-brain/counterexample-${repair ? "repair-request" : "diagnostic-submit"}`,
         repair ? { searchId: previous, replacement: body } : body))
       const value = await read(response.searchId)
@@ -166,7 +166,7 @@ export function CounterexamplePanel({ workId, sliceRef, candidateId, writable }:
       }}>Reload currentness and trial ledger</button> : null}
       {current && ["QUEUED", "RUNNING"].includes(current.status) ? <button type="button" disabled={busy || !writable} onClick={() => {
         const generation = epoch.current
-        void act(async () => { await jarvisPost("company-brain/counterexample-cancel", { searchId: current.searchId }); const value = await read(current.searchId); if (epoch.current === generation) setLoaded({ scope, value }) })
+        void act(async () => { await centropyPost("company-brain/counterexample-cancel", { searchId: current.searchId }); const value = await read(current.searchId); if (epoch.current === generation) setLoaded({ scope, value }) })
       }}>Cancel search, retain evidence</button> : null}
       {current?.status === "COMPLETED" ? <button type="button" disabled={busy || !writable || current.applicability.status !== "CURRENT" || Date.now() >= Date.parse(current.deadlineAt)}
         onClick={() => void submit(true)}>Request linked diagnostic repair</button> : null}
@@ -188,7 +188,7 @@ export function CounterexamplePanel({ workId, sliceRef, candidateId, writable }:
         <p><span className="ct-facts"><span>{w.validation.independent.checker}</span><span>reduction {w.minimization.status}, not globally smallest.</span></span></p>
         <details><summary>Original input, reduced witness and independent trace</summary><pre>{show({ original: w.original, minimized: w.minimized, reduction: w.minimization, native: w.validation.native, independent: w.validation.independent })}</pre></details>
         <button type="button" disabled={busy || current?.applicability.status !== "CURRENT"} onClick={() => void act(async () => {
-          await jarvisPost("company-brain/counterexample-witness-replay", { searchId: current!.searchId, witnessRef: w.ref })
+          await centropyPost("company-brain/counterexample-witness-replay", { searchId: current!.searchId, witnessRef: w.ref })
         })}>Recheck witness (effects are read-only)</button>
       </article>)}
       <h5>Unresolved coverage</h5><ul>{report.unresolved.map(g => <li key={g.ref.id}><strong>{g.reason}</strong> {g.requiredOwner}<p>{g.detail}</p></li>)}</ul>

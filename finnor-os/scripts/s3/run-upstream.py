@@ -11,7 +11,7 @@ import uuid
 from datetime import datetime, timezone
 
 repo = pathlib.Path(__file__).resolve().parents[3]
-output = repo/'scope-3/scope-evidence'/('upstream-'+datetime.now(timezone.utc).strftime('%Y-%m-%dT%H-%M-%S')+'-'+str(uuid.uuid4())[:8])
+output = repo/'verification/intervention-dynamics/scope-evidence'/('upstream-'+datetime.now(timezone.utc).strftime('%Y-%m-%dT%H-%M-%S')+'-'+str(uuid.uuid4())[:8])
 output.mkdir(parents=True)
 base = {k: v for k, v in os.environ.items() if k in ('PATH', 'HOME', 'TMPDIR')}
 base.update(NODE_ENV='test', CI='1', LOG_LEVEL='silent', FINNOR_TEST_MANAGED_EXTENSIONS='omit',

@@ -97,18 +97,12 @@ test.after(() => {
   writeFileSync(join(evidence, "process-e2e.json"), `${JSON.stringify(receipt, null, 2)}\n`)
 })
 
-test("actual release sessions fit STS and cover CloudFormation ECS replacement handlers", () => {
+test("EC2 activation separates read-only preflight from scoped database access within STS limits", () => {
   const workflow = readFileSync(join(root, ".github/workflows/production-release.yml"), "utf8")
-  const runtimeArtifact = workflowJob(workflow, "runtime-artifact")
-  assert.match(runtimeArtifact, /needs: \[release-target, post-merge-certification, backend-release-gate\]/)
-  assert.doesNotMatch(runtimeArtifact, /FINNOR_LEGACY_DEPLOY_ENABLED|VERCEL_TOKEN|configure-aws-credentials|environment: production|id-token: write/)
-  const smoke = runtimeArtifact.indexOf("bash scripts/release/smoke-worker-image.sh")
-  const publish = runtimeArtifact.indexOf("bash scripts/release/publish-runtime-image.sh")
-  assert.ok(smoke >= 0 && publish > smoke, "the exact runtime image must pass the owner smoke before publication")
   const policies = text => [...text.matchAll(/inline-session-policy: >-\n\s+(\{[^\n]+\})/g)].map(match => match[1])
   const serialized = policies(workflow)
   const ec2Policies = policies(workflowJob(workflow, "ec2-deploy"))
-  assert.equal(serialized.length, 6)
+  assert.equal(serialized.length, 2)
   assert.equal(ec2Policies.length, 2)
   assert.deepEqual(JSON.parse(ec2Policies[1]).Statement, [{
     Effect: "Allow", Action: "secretsmanager:GetSecretValue",
@@ -122,16 +116,13 @@ test("actual release sessions fit STS and cover CloudFormation ECS replacement h
   const positions = phases.map(phase => ec2Deploy.lastIndexOf(phase))
   assert.ok(positions[0] >= 0 && positions[0] < positions[1] && positions[1] < positions[2])
   for (const policy of serialized) assert.ok(policy.length <= 2048, `STS session policy is ${policy.length} characters`)
-  const compute = JSON.parse(serialized.at(-1))
-  const actions = compute.Statement.flatMap(statement => [statement.Action].flat())
-  const required = ["ecs:RegisterTaskDefinition", "ecs:DescribeTaskDefinition", "ecs:DeregisterTaskDefinition", "ecs:TagResource", "ecs:UntagResource", "ecs:ListTagsForResource", "iam:GetRole", "iam:PassRole", "ecs:DescribeServices", "ecs:UpdateService", "ecs:DescribeServiceDeployments", "ecs:ListServiceDeployments", "ecs:StopServiceDeployment"]
-  for (const action of required) assert.ok(actions.includes(action), `missing CloudFormation handler permission ${action}`)
-  const cleanup = compute.Statement.filter(statement => [statement.Action].flat().includes("ecs:DeregisterTaskDefinition"))
-  assert.equal(cleanup.length, 1)
-  assert.equal(cleanup[0].Resource, "*")
-  assert.deepEqual(cleanup[0].Condition, { StringEquals: { "aws:CalledViaFirst": "cloudformation.amazonaws.com", "aws:CalledViaLast": "cloudformation.amazonaws.com" } })
-  assert.ok(!actions.some(action => /^(iam:(?:Put|Create|Attach|Update|Delete)|ec2:(?!Describe)|ecs:\*)/.test(action)))
-  records.push({ case: "actual-release-session-handler-closure", sessionLengths: serialized.map(policy => policy.length), requiredActions: required, directDeregistrationNotGranted: true, actualCloudFormationExecutionProven: false })
+  const preflight = JSON.parse(ec2Policies[0])
+  const actions = preflight.Statement.flatMap(statement => [statement.Action].flat())
+  assert.deepEqual(actions.sort(), [
+    "ec2:DescribeInstances", "freetier:GetAccountPlanState", "ssm:DescribeDocument",
+    "ssm:DescribeInstanceInformation", "ssm:GetCommandInvocation", "ssm:GetDocument",
+  ])
+  records.push({ case: "ec2-activation-sessions", sessionLengths: serialized.map(policy => policy.length) })
 })
 
 test("certified main publishes the same native ARM64 image qualified on pull requests", () => {
@@ -515,18 +506,17 @@ test("production delivery proves one exclusive target from fresh independent rea
   const legacy = await observe("legacy")
   const ec2Config = { legacyEnabled: "false", ec2Configured: true }
   const legacyConfig = { legacyEnabled: "True", ec2Configured: false }
-  const success = { target: "success", certification: "success", legacy: "skipped", stage: "success", activation: "success" }
+  const success = { target: "success", certification: "success", stage: "success", activation: "success" }
   const proofs = [
     ["stage only", {}, { activation: "skipped" }, "activation", "ec2"],
     ["activation failed", {}, { activation: "failure" }, "activation", "ec2"],
     ["Virginia delivered", {}, {}, null],
-    ["both participants reported success", {}, { legacy: "success" }, "configuration", "unselected deploy"],
     ["legacy configured alongside EC2", { configuration: { ...ec2Config, legacyEnabled: "true" } }, {}, "configuration", "target"],
     ["missing certification", {}, { certification: "failure" }, "certification", "source certification"],
     ["missing Virginia stage", {}, { stage: "skipped" }, "staging", "EC2 stage"],
     ["missing deploy configuration", {}, { target: "failure" }, "configuration", "target selection"],
-    ["legacy delivered", { target: "legacy", configuration: legacyConfig, observations: legacy },
-      { stage: "skipped", legacy: "success", activation: "skipped" }, null],
+    ["retired legacy readbacks", { target: "legacy", configuration: legacyConfig, observations: legacy },
+      { stage: "skipped", activation: "skipped" }, "configuration", "target"],
     ["no readbacks despite success", { observations: {} }, {}, "readback", "frontend"],
     ["unexpected component", { observations: { ...ec2, legacyWorker: ec2.worker } }, {}, "readback", "unexpected components"],
     ["stale worker", { observations: { ...ec2, worker: { ...ec2.worker, observedAt: new Date(now - 91_000).toISOString() } } },
@@ -556,7 +546,7 @@ test("production delivery proves one exclusive target from fresh independent rea
   const summary = join(evidence, "summary.md")
   const failed = spawnSync(process.execPath, ["scripts/release/verify-observed-delivery.mjs", "--output", output], {
     cwd: root, encoding: "utf8", env: { GITHUB_SHA: commitSha, RELEASE_TARGET: "ec2", EC2_CONFIGURED: "true",
-      TARGET_RESULT: "success", CERTIFICATION_RESULT: "success", DEPLOY_RESULT: "skipped",
+      TARGET_RESULT: "success", CERTIFICATION_RESULT: "success",
       EC2_STAGE_RESULT: "success", EC2_DEPLOY_RESULT: "failure", GITHUB_STEP_SUMMARY: summary,
       EC2_DELIVERY_READBACK: JSON.stringify({ priorCompatible }) },
   })
@@ -869,11 +859,9 @@ test("actual process graph passes and damaged workflow copies are rejected", () 
   }
   const certifiedJobDiagnostic = {
     "frontend-artifact": "EC2 frontend must build",
-    "runtime-artifact": "certified runtime image must verify clean source",
     "runtime-arm64-artifact": "native ARM64 runtime only for certified main",
     "ec2-stage": "EC2 staging must use protected main authorization",
     "ec2-deploy": "Virginia activation must preflight",
-    release: "production authority must wait for certification",
   }
   const mutations = [
     ["unreadable-workflow-title", "ci.yml", "workflow title must explain", text => text.replace(/^name:.*$/m, "name: backend-ci")],
@@ -905,16 +893,15 @@ test("actual process graph passes and damaged workflow copies are rejected", () 
     ["worker-cache-export-on-pr", "ci.yml", "worker smoke must read shared build caches", text => text.replace("github.event_name != 'pull_request' && format('type=gha,mode=max,scope=finnor-worker-{0}'", "format('type=gha,mode=max,scope=finnor-worker-{0}'")],
     ["worker-cache-producer-not-on-main", "worker-build-cache.yml", "main must warm locked worker stages", text => text.replace("branches: [main]", "branches: [other]")],
     ["worker-cache-producer-uses-wrong-scope", "worker-build-cache.yml", "main must warm locked worker stages", text => text.replace("cache-to: type=gha,mode=max,scope=finnor-worker-", "cache-to: type=gha,mode=max,scope=finnor-worker-other-")],
-    ["worker-cache-releases-miss-locked-inputs", "production-release.yml", "worker smoke must read shared build caches", text => text.replace("type=gha,scope=finnor-worker-dependencies-", "type=gha,scope=finnor-worker-other-")],
     ["unguarded-image-work", "pr-verdict.yml", "expensive PR work must wait for source checks", text => text.replace("needs: [classify, source]", "needs: classify")],
-    ...["frontend-artifact", "runtime-artifact", "ec2-stage", "ec2-deploy", "release"].map(job => [
+    ...["frontend-artifact", "ec2-stage", "ec2-deploy"].map(job => [
       `skip-certified-${job}`, "production-release.yml", certifiedJobDiagnostic[job], text => editJob(text, job, "!cancelled()", "success()"),
     ]),
     ["stage-without-successful-frontend", "production-release.yml", "EC2 staging must use protected main authorization", text => text.replace("needs.frontend-artifact.result == 'success'", "true")],
     ["arm64-release-without-certification", "production-release.yml", "native ARM64 runtime only for certified main", text => editJob(text, "runtime-arm64-artifact", "needs.post-merge-certification.result == 'success'", "true")],
     ["arm64-publish-without-smoke", "arm64-runtime-build.yml", "compiled owner smoke", text => text.replace("bash scripts/release/smoke-worker-image.sh", "true")],
     ["arm64-publish-from-pr", "arm64-runtime-qualification.yml", "without registry write authority", text => text.replace("contents: read", "packages: write")],
-    ["deploy-without-successful-runtime", "production-release.yml", "production authority must wait for certification", text => text.replace("needs.runtime-artifact.result == 'success'", "true")],
+    ["reintroduced-legacy-release", "production-release.yml", "production publication must use only", text => text + "\n  release:\n    name: Retired publication\n    runs-on: ubuntu-latest\n    steps:\n      - run: node scripts/release/deploy-production.mjs frontend\n"],
     ["ec2-without-database-migration", "production-release.yml", "Virginia activation must preflight", text => text.replace("npm run release:migrate:production -- --ec2", "true")],
     ["ec2-migration-without-preflight", "production-release.yml", "Virginia activation must preflight", text => text.replace("activate-ec2-release.mjs --preflight-only", "activate-ec2-release.mjs")],
     ["ec2-stage-uses-x64-build", "production-release.yml", "EC2 frontend must build", text => editJob(text, "frontend-artifact", "runs-on: ubuntu-24.04-arm", "runs-on: ubuntu-latest")],
@@ -923,7 +910,6 @@ test("actual process graph passes and damaged workflow copies are rejected", () 
     ["ec2-stage-misses-guard-environment", "production-release.yml", "EC2 staging must use protected main authorization", text => editJob(text, "ec2-stage", "FINNOR_ENVIRONMENT: production", "FINNOR_ENVIRONMENT: preview")],
     ["frontend-build-omits-verified-production-auth", "production-release.yml", "EC2 frontend must build", text =>
       text.replace('node scripts/release/verify-production-browser-auth.mjs >> "$GITHUB_ENV"', "true")],
-    ["ec2-stage-counted-as-deploy", "production-release.yml", "production delivery must check certification and deployment", text => text.replace("DEPLOY_RESULT: ${{ needs.release.result }}", "DEPLOY_RESULT: ${{ needs.ec2-stage.result }}")],
     ["ec2-stage-counted-as-activation", "production-release.yml", "production delivery must check certification and deployment", text => text.replace("EC2_DEPLOY_RESULT: ${{ needs.ec2-deploy.result }}", "EC2_DEPLOY_RESULT: ${{ needs.ec2-stage.result }}")],
     ...["runtime-arm64-artifact", "ec2-deploy"].map(name => [
       `${name}-without-staging`, "production-release.yml", certifiedJobDiagnostic[name], text => editJob(text, name, "needs.ec2-stage.result == 'success'", "true"),
@@ -936,13 +922,10 @@ test("actual process graph passes and damaged workflow copies are rejected", () 
     ["ec2-activation-depends-on-vercel-canaries", "production-release.yml", "Virginia activation must preflight", text => editJob(text, "ec2-deploy", "      - name: Preflight the staged Virginia release",
         "      - run: node scripts/release/verify-supplier-canary-release.mjs supplierCanaryApp\n      - name: Preflight the staged Virginia release")],
     ["ec2-activation-uses-amd64", "production-release.yml", "Virginia activation must preflight", text => text.replace("FINNOR_RUNTIME_IMAGE_ID: ${{ needs.runtime-arm64-artifact.outputs.image_id }}", "FINNOR_RUNTIME_IMAGE_ID: ${{ needs.runtime-artifact.outputs.image_id }}")],
-    ["release-omits-validated-z4-artifact", "production-release.yml", "certified runtime image must verify clean source", text => text.replace("needs.backend-release-gate.outputs.z4_native_artifact", "github.run_attempt")],
-    ["release-native-installer-dirties-the-checkout", "production-release.yml", "certified runtime image must verify clean source", text =>
-      text.replace("python3 -B finnor-os/scripts/project-z/z4/ci-native.py install", "python3 finnor-os/scripts/project-z/z4/ci-native.py install")],
     ["worker-omits-validated-z4-artifact", "ci.yml", "source-bound Z4 proof binaries", text => editJob(text, "worker-image", "needs.project-z-native-assets.outputs.artifact_name", "github.run_attempt")],
     ["worker-builds-the-pr-merge-instead-of-the-native-source", "ci.yml", "same exact current source", text => editJob(text, "worker-image", "ref: ${{ github.event.pull_request.head.sha || github.sha }}", "ref: ${{ github.sha }}")],
     ["production-misses-security", "production-release.yml", "production certification must require security-release-gate", text => text.replace(", security-release-gate", "")],
-    ["delivery-skips-deploy-result", "production-release.yml", "production delivery must check certification and deployment", text => text.replace("DEPLOY_RESULT: ${{ needs.release.result }}", "DEPLOY_RESULT: success")],
+    ["delivery-skips-stage-result", "production-release.yml", "production delivery must check certification and deployment", text => text.replace("EC2_STAGE_RESULT: ${{ needs.ec2-stage.result }}", "EC2_STAGE_RESULT: success")],
     ["delivery-skipped-with-deploy", "production-release.yml", "production delivery must check certification and deployment", text => editJob(text, "production-delivery", /^    if: .*\n/m, "")],
     ["overlapping-production-mutations", "production-release.yml", "production mutations share a non-cancelling lock", text => editJob(text, "ec2-deploy", "group: finnor-production-release", "group: finnor-production-RELEASE")],
     ["delivery-dispatch-off-main", "production-release.yml", "production delivery must check certification and deployment", text => editJob(text, "production-delivery", "always() && github.ref == 'refs/heads/main'", "always()")],

@@ -1,6 +1,6 @@
 """Read every registry-resolved lock version from OSV; retain all responses."""
 import json,pathlib,urllib.request,urllib.parse,sys
-root=pathlib.Path(__file__).resolve().parents[3]
+root=pathlib.Path(__file__).resolve().parents[4]
 packages={};local=[]
 for filename in ['package-lock.json','finnor-os/package-lock.json']:
     for path,p in json.loads((root/filename).read_text())['packages'].items():

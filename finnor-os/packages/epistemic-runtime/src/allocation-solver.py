@@ -1,7 +1,7 @@
 """Replaceable, bounded numerical MILP producer; owns no allocation semantics.
 
 Original canonical exact checking and all reservation/authority decisions remain
-outside this numerical adapter. Failure model is preregistered under scope-5.
+outside this numerical adapter. Failure model is preregistered under verification/shared-commitments.
 """
 import json, math, re, resource, sys, time, warnings
 from fractions import Fraction

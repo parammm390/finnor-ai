@@ -73,22 +73,16 @@ requireInvariant(vercelDeploy.includes("function withVercelToken(sourceEnv)") &&
 requireInvariant(vercelDeploy.includes('run("vercel", ["pull", "--yes", "--environment=production"], pullDir, withVercelToken(withoutSecrets(env)))'), "Vercel pull receives unrelated release credentials or writes full secrets into the build workspace")
 requireInvariant(vercelDeploy.includes('run("vercel", deployArgs, buildDir, withVercelToken(withoutSecrets(env)))'), "Vercel deploy lacks isolated environment authentication or leaks unrelated release credentials")
 requireInvariant(!vercelDeploy.includes('withoutSecrets(env, ["VERCEL_TOKEN"])'), "Vercel token remains in a child-process environment outside an authenticated CLI call")
-requireInvariant(workflow.includes("vercel-auth.mjs pull --yes --environment=production") && !/vercel pull[^\\n]*--token/.test(workflow), "protected database configuration pull must use the private CLI credential broker")
+requireInvariant(!/deploy-production\.mjs|deploy-aws-compute-plane\.mjs|VERCEL_TOKEN|vercel-auth\.mjs/.test(workflow), "retired publication path in EC2 workflow")
 const vercelAuth = read("scripts/release/vercel-auth.mjs")
 requireInvariant(vercelAuth.includes('"--global-config", privateConfig') && vercelAuth.includes('mode: 0o600') && vercelAuth.includes('chmodSync(privateConfig, 0o700)') && vercelAuth.includes('finally {') && vercelAuth.includes('cleanup()'), "Vercel CLI credentials lack private ephemeral configuration and deterministic cleanup")
-const vercelAuthenticatesAt = workflow.indexOf("Verify pinned Vercel CLI authentication before legacy deployment")
-requireInvariant(vercelAuthenticatesAt > 0 && vercelAuthenticatesAt < workflow.indexOf("Load the certified runtime image by digest"), "Vercel credential recognition is not checked before legacy rollout preparation")
 requireInvariant(vercelDeploy.includes('sanitizeVercelBuildEnvironment(join(pullDir, ".vercel", ".env.production.local")') && vercelDeploy.includes('cpSync(join(pullDir, ".vercel"), join(buildDir, ".vercel"), { recursive: true })'), "Vercel build configuration is copied before production secrets are sanitized")
-requireInvariant(workflow.includes('docker logout "$registry"'), "ECR registry credentials are not removed before unrelated release steps")
-requireInvariant((workflowJob(workflow, "release").match(/inline-session-policy:/g) ?? []).length === 4, "AWS ECR, two read-only preflights, and compute mutation sessions are not independently scoped")
 requireInvariant((workflowJob(workflow, "ec2-deploy").match(/inline-session-policy:/g) ?? []).length === 2, "EC2 preflight and owner secret retrieval are not independently scoped")
-const preflightSessionAt = workflow.indexOf("Authenticate exact AWS project with GitHub OIDC for preflight")
-const preflightStepAt = workflow.indexOf("Preflight every AWS, Vercel, and database production target", preflightSessionAt)
+const preflightSessionAt = workflow.indexOf("Assume the Virginia activation role for read-only preflight")
+const preflightStepAt = workflow.indexOf("Preflight the staged Virginia release", preflightSessionAt)
 const preflightSession = workflow.slice(preflightSessionAt, preflightStepAt)
-requireInvariant(preflightSessionAt >= 0 && preflightStepAt > preflightSessionAt && !/(PutImage|UpdateService|RegisterTaskDefinition|PassRole)/.test(preflightSession), "AWS preflight session retains production mutation authority")
+requireInvariant(preflightSessionAt >= 0 && preflightStepAt > preflightSessionAt && preflightSession.includes("inline-session-policy:") && !/secretsmanager:|iam:|ec2:(?!Describe)/.test(preflightSession), "EC2 preflight requires an independent read-only session")
 requireInvariant(!workflow.includes("finnor-os/apps/api/.vercel/.env.production.local") && !workflow.includes("apps/api/.vercel/.env.production.local"), "the full production database environment is stored inside a build workspace")
-requireInvariant(workflow.includes("FINNOR_PROTECTED_DATABASE_ENV=$protected_env") && vercelDeploy.includes('"FINNOR_PROTECTED_DATABASE_ENV"'), "protected database configuration is not isolated from Vercel build subprocesses")
-requireInvariant(workflow.indexOf("Build commit-locked production artifacts before any database or AWS credential") < workflow.indexOf("Pull protected production database configuration"), "production artifacts are built after database credentials become available")
 
 const workflowFiles = [...paths.entries()].filter(([path, entry]) => path.startsWith(".github/workflows/") && path !== ".github/workflows/production-release.yml" && entry.state !== "RETIRED")
 for (const [path] of workflowFiles) {
@@ -135,36 +129,9 @@ const releaseStepBlock = (stepName) => {
   const next = workflow.indexOf("\n      - ", at + 1)
   return workflow.slice(at, next < 0 ? undefined : next)
 }
-for (const installOrBuild of ["Install pinned Vercel CLI", "Install frontend dependencies", "Install API/workspace dependencies"]) {
-  const block = releaseStepBlock(installOrBuild)
-  requireInvariant(!block.includes("${{ secrets."), `${installOrBuild} receives production secrets`)
-}
-for (const unprivilegedStep of [
-  "Install pinned Vercel CLI",
-  "Install frontend dependencies",
-  "Install API/workspace dependencies",
-  "Verify dependency manifests remain source-locked",
-  "Validate canonical deployment truth",
-  "Release governance regression tests",
-  "Derive commit-locked release metadata",
-  "Verify clean canonical Git source",
-  "Prepare disposable worker smoke database",
-  "Build and smoke-test exact worker image without production credentials",
-  "Verify product-runtime release policy without production credentials",
-  "Build commit-locked production artifacts before any database or AWS credential",
-  "Clear ECR AWS credentials before non-AWS steps",
-  "Pull protected production database configuration",
-  "Preflight every AWS, Vercel, and database production target",
-  "Clear preflight AWS credentials before non-AWS mutation steps",
-  "Verify Private Equity supplier canary app",
-  "Verify Private Equity supplier canary auth",
-  "Verify frontend deployment",
-  "Verify API deployment",
-  "Refresh compute preflight immediately before AWS mutation",
-  "Clear ECS AWS credentials",
-  "Verify cross-runtime release and migration parity",
-  "Verify final PE product authority readiness",
-]) {
+const frontend = workflowJob(workflow, "frontend-artifact")
+requireInvariant(!/secrets\.|id-token: write|environment: production/.test(frontend), "frontend build has production authority")
+for (const unprivilegedStep of ["Install production migration dependencies", "Observe production and verify the delivery receipt"]) {
   const block = releaseStepBlock(unprivilegedStep)
   requireInvariant(block.includes('ACTIONS_ID_TOKEN_REQUEST_TOKEN: ""') && block.includes('ACTIONS_ID_TOKEN_REQUEST_URL: ""'), `${unprivilegedStep} can mint a production OIDC identity`)
 }

@@ -1,6 +1,6 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
-// Durable execution runtime acceptance (Phase 2, docs/jarvis-90-execution-blueprint.md
+// Durable execution runtime acceptance (Phase 2, docs/history/execution-blueprint.md
 // §3): command/step lifecycle, lease-based recovery, and reconciliation-on-unknown-
 // delivery — all against real Postgres, no mocks.
 

@@ -1,4 +1,4 @@
-// GET /api/instructions/:id/events?after={seq} — jarvis-v3 P3.T5 (plan v3 §7.1):
+// GET /api/instructions/:id/events?after={seq}
 // the trace poll's own endpoint. `after` defaults to 0 (every event so far); the
 // frontend's 400ms poll passes its own last-seen seq so this never re-sends events
 // it already has. Tenant-scoped: a foreign or nonexistent instructionId 404s rather

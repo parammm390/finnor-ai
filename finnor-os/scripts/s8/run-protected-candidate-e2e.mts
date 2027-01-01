@@ -9,8 +9,8 @@ import { requiredCapabilitySourcePaths } from '../../packages/capability-evoluti
 import { canonical } from '../../packages/governed-execution/src/protocol';
 import { digest, byteDigest, makeRef } from '../../packages/capability-evolution/src/contracts';
 
-const candidate = resolve(process.env.FINNOR_S8_PROTECTED_CANDIDATE ?? '../scope-8/protected-integration-candidate-scoped-events');
-const out = resolve(process.env.FINNOR_S8_EVIDENCE_DIR ?? '../scope-8/scope-evidence/protected-integration');
+const candidate = resolve(process.env.FINNOR_S8_PROTECTED_CANDIDATE ?? '../verification/capability-lifecycle/protected-integration-candidate-scoped-events');
+const out = resolve(process.env.FINNOR_S8_EVIDENCE_DIR ?? '../verification/capability-lifecycle/scope-evidence/protected-integration');
 await mkdir(out, { recursive: true });
 const manifestPath = join(candidate, 'manifest.json'), manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
 assert.equal(manifest.status, 'UNSIGNED_NOT_INSTALLED_NOT_DEPLOYED_NOT_ADMITTED');

@@ -1,13 +1,13 @@
 "use client";
 
 // Shared event-timeline rendering (Phase 10's mission-control event panel, Phase 11:
-// extracted here per docs/jarvis-99-phase-10-16-execution-plan.md's PHASE 11 step 4
+// extracted here per docs/history/phase-10-16-execution-plan.md's PHASE 11 step 4
 // so the Customers page can reuse it instead of re-implementing the card/icon/
 // relative-time logic).
 
 export interface BusinessEvent {
   // Present on /api/events rows; absent on household360's timeline (the read-model's
-  // own interface has no `id` — see docs/jarvis-99-phase-10-16-execution-plan.md's
+  // own interface has no `id` — see docs/history/phase-10-16-execution-plan.md's
   // PHASE 11 Household360 spec). React keys fall back to a composite of the other
   // fields when it's missing.
   id?: string;

@@ -19,7 +19,7 @@ from reference import generate, transition
 repo = pathlib.Path(__file__).resolve().parents[3]
 source = repo/'finnor-os/packages/epistemic-runtime/src/intervention-numerics.py'
 template = json.loads(pathlib.Path(sys.argv[1]).read_text())['request']
-directory = repo/'scope-3/scope-evidence'/('numeric-'+datetime.now(timezone.utc).strftime('%Y-%m-%dT%H-%M-%S')+'-'+str(uuid.uuid4())[:8])
+directory = repo/'verification/intervention-dynamics/scope-evidence'/('numeric-'+datetime.now(timezone.utc).strftime('%Y-%m-%dT%H-%M-%S')+'-'+str(uuid.uuid4())[:8])
 directory.mkdir(parents=True)
 manifest = {str(p.relative_to(repo)): hashlib.sha256(p.read_bytes()).hexdigest() for p in [source, pathlib.Path(__file__), pathlib.Path(__file__).with_name('reference.py')]}
 registration = {'datasets': 40, 'seedStart': 20262003, 'trainingPeriods': 96, 'periods': 128,

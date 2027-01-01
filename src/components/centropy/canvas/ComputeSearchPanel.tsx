@@ -1,14 +1,14 @@
 "use client"
 import {useCallback,useEffect,useRef,useState} from 'react'
-import {useCentropyAuth as useJarvisAuth} from '@/components/centropy/lib/centropy-auth'
-import {centropyPost as jarvisPost,CentropyApiError as JarvisApiError} from '@/components/centropy/lib/api'
+import {useCentropyAuth} from '@/components/centropy/lib/centropy-auth'
+import {centropyPost,CentropyApiError} from '@/components/centropy/lib/api'
 type Ref={owner:string;id:string;version:string;contentDigest:string}
 type Read={searchId:string;programId:string;status:string;reason:string|null;plan:{deliberationPolicyRef?:Ref;orchestrationPolicyRef?:Ref;policyRequest:Ref;computeGrant:Ref;work:{id:string;revision:string};frontier:Array<{id:string;kind:string;status:string;mechanism:string;prerequisites:string[]}>;next:unknown[];incumbent:null|{moduleId:string;values:Record<string,{value:string;semantics:{unit:string;currencyCode:string|null}}>};stop:{heuristic:boolean;reason:string|null;remainingPredicates:string[]};quotaProfile:unknown[];outstanding:Array<{attemptId:string;status:string;disposition:string;liabilityRetained:boolean}>;costs:{usd:null;physicalAttempts:number;nativeAttempts:number;modelAttempts:number;recoveryAttempts:number};bottleneck:{kind:string};topology:{kind?:string;selection?:string;strategy?:string;proposalStatus?:string};qualifications:string[]}}
 type Eligible={programId:string;status:string;workRevision:string;policyRequest:Ref;computeGrant:Ref}
 type Projection={workId:string;searches:Read[];eligiblePrograms:Eligible[]}
 type NativeProjection={workId:string;searches:Array<{searchId:string;workId:string;workRevision:string;currentness:string;policyCurrentness?:string;historicalCapsuleDigest?:string|null;capsule:unknown;measurementGaps?:unknown[];originalOutcomeAccepted?:boolean}>}
 export function ComputeSearchPanel({root,workId,threadId,methodOwner='P2'}:{root:{entityType:string;entityId:string};workId:string|null;threadId:string;methodOwner?:'P2'|'W1'}){
- const {session}=useJarvisAuth()
+ const {session}=useCentropyAuth()
  const identity=[session?.user.id??'signed-out',session?.access_token??'',threadId,root.entityType,root.entityId,workId??'none',methodOwner].join(':')
  const identityRef=useRef(identity);identityRef.current=identity
  const refreshing=useRef<{identity:string;sequence:number}|null>(null)
@@ -22,8 +22,8 @@ export function ComputeSearchPanel({root,workId,threadId,methodOwner='P2'}:{root
   if(!session||!workId||!navigator.onLine)return;const expected=identity
   if(refreshing.current?.identity===expected&&refreshing.current.sequence===sequence)return
   const active={identity:expected,sequence};refreshing.current=active
-  try{const data=await jarvisPost<Projection>('company-brain/compute-search-projection',{root:{entityType:root.entityType,entityId:root.entityId},workId,methodOwner})
-   const native=methodOwner==='W1'?await jarvisPost<NativeProjection>('company-brain/economic-orchestration-projection',{root:{entityType:root.entityType,entityId:root.entityId},workId}):null
+  try{const data=await centropyPost<Projection>('company-brain/compute-search-projection',{root:{entityType:root.entityType,entityId:root.entityId},workId,methodOwner})
+   const native=methodOwner==='W1'?await centropyPost<NativeProjection>('company-brain/economic-orchestration-projection',{root:{entityType:root.entityType,entityId:root.entityId},workId}):null
    if(sequence!==epoch.current||identityRef.current!==expected||!navigator.onLine)return
    if(data.workId!==workId||data.searches.some(s=>s.plan.work.id!==workId)){clear();setMessage('The computation belongs to another Work.');return}
    if(native&&(native.workId!==workId||native.searches.some(search=>search.workId!==workId))){
@@ -43,7 +43,7 @@ export function ComputeSearchPanel({root,workId,threadId,methodOwner='P2'}:{root
    }
    data.searches=data.searches.filter(search=>!search.plan.deliberationPolicyRef)
    setState({identity:expected,data,native});setMessage(data.searches[0]?.reason?.replaceAll('_',' ').toLowerCase()??(data.searches.length?'Current computation verified.':data.eligiblePrograms.length?'A method is waiting for its computation plan.':'No allocated method is waiting for computation.'))
-  }catch(error){if(sequence===epoch.current&&identityRef.current===expected){clear();setMessage(error instanceof JarvisApiError&&[401,403,404].includes(error.status)?'Computation unavailable in the current access scope.':'Current computation could not be verified.')}}
+  }catch(error){if(sequence===epoch.current&&identityRef.current===expected){clear();setMessage(error instanceof CentropyApiError&&[401,403,404].includes(error.status)?'Computation unavailable in the current access scope.':'Current computation could not be verified.')}}
    finally{if(refreshing.current===active)refreshing.current=null}
  },[identity,session,workId,root.entityId,root.entityType,methodOwner,clear])
  useEffect(()=>{const observer=epoch,sequence=++observer.current;clear();pending.current=null;setBusy(false);setSelected('');if(document.visibilityState==='visible')void refresh(sequence);return()=>{observer.current++}},[identity,refresh,clear])
@@ -52,14 +52,14 @@ export function ComputeSearchPanel({root,workId,threadId,methodOwner='P2'}:{root
   const candidate=visible?.eligiblePrograms.find(p=>p.programId===selected)??visible?.eligiblePrograms[0];if(!candidate||pending.current?.identity===identity)return
   const operation={identity};pending.current=operation
   const sequence=++epoch.current,expected=identity;clear();setBusy(true)
-  try{await jarvisPost('company-brain/'+(methodOwner==='W1'?'economic-orchestration-submit':'compute-search-submit'),{schema:methodOwner==='W1'?'finnor.economic-orchestration-request.v1':'finnor.compute-search-request.v1',programId:candidate.programId,policyRequest:candidate.policyRequest,computeGrant:candidate.computeGrant,idempotencyKey:crypto.randomUUID(),mode:'ordinary_disposable',strategy:methodOwner==='W1'?'ADAPTIVE':strategy,limits:{maxUnits:8,maxParallel:parallel},...(methodOwner==='W1'?{orchestration:{schema:'finnor.economic-orchestration-options.v1',purposeRef:'work:'+workId,populationRef:'work:'+workId,domainRef:root.entityType+':'+root.entityId,responseRef:null,observationSplit:'TRAIN'}}:{})})
+  try{await centropyPost('company-brain/'+(methodOwner==='W1'?'economic-orchestration-submit':'compute-search-submit'),{schema:methodOwner==='W1'?'finnor.economic-orchestration-request.v1':'finnor.compute-search-request.v1',programId:candidate.programId,policyRequest:candidate.policyRequest,computeGrant:candidate.computeGrant,idempotencyKey:crypto.randomUUID(),mode:'ordinary_disposable',strategy:methodOwner==='W1'?'ADAPTIVE':strategy,limits:{maxUnits:8,maxParallel:parallel},...(methodOwner==='W1'?{orchestration:{schema:'finnor.economic-orchestration-options.v1',purposeRef:'work:'+workId,populationRef:'work:'+workId,domainRef:root.entityType+':'+root.entityId,responseRef:null,observationSplit:'TRAIN'}}:{})})
    if(sequence===epoch.current&&identityRef.current===expected)await refresh(sequence)
-  }catch(error){if(sequence===epoch.current&&identityRef.current===expected){clear();setMessage(error instanceof JarvisApiError?(error.details as {predicate?:string})?.predicate?.replaceAll('_',' ').toLowerCase()??'The original allocation could not admit computation.':'Computation could not be accepted.')}}
+  }catch(error){if(sequence===epoch.current&&identityRef.current===expected){clear();setMessage(error instanceof CentropyApiError?(error.details as {predicate?:string})?.predicate?.replaceAll('_',' ').toLowerCase()??'The original allocation could not admit computation.':'Computation could not be accepted.')}}
   finally{if(pending.current===operation){pending.current=null;if(identityRef.current===expected)setBusy(false)}}
  }
  async function control(transition:'cancel'|'resume'|'reconcile'){
   if(!latest||pending.current?.identity===identity)return;const operation={identity};pending.current=operation;const sequence=++epoch.current,expected=identity;clear();setBusy(true)
-  try{await jarvisPost('company-brain/'+(methodOwner==='W1'?'economic-orchestration-':'compute-search-')+transition,{searchId:latest.searchId});if(sequence===epoch.current&&identityRef.current===expected)await refresh(sequence)}
+  try{await centropyPost('company-brain/'+(methodOwner==='W1'?'economic-orchestration-':'compute-search-')+transition,{searchId:latest.searchId});if(sequence===epoch.current&&identityRef.current===expected)await refresh(sequence)}
   catch{if(sequence===epoch.current&&identityRef.current===expected){clear();setMessage('The computation transition could not be confirmed.')}}
   finally{if(pending.current===operation){pending.current=null;if(identityRef.current===expected)setBusy(false)}}
  }

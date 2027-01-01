@@ -7,7 +7,7 @@ import EmbeddedPostgres from 'embedded-postgres';
 import pg from 'pg';
 import { migrate } from '../../packages/db/migrate';
 
-const evidence = resolve(process.env.FINNOR_S6_EVIDENCE_DIR ?? '../scope-6/scope-evidence/database');
+const evidence = resolve(process.env.FINNOR_S6_EVIDENCE_DIR ?? '../verification/governed-execution/scope-evidence/database');
 await mkdir(evidence, { recursive: true });
 const directory = await mkdtemp(join(tmpdir(), 'finnor-s6-postgres-'));
 const port = await new Promise<number>((accept, reject) => {

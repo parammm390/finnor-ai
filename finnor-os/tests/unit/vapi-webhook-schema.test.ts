@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { VapiWebhookSchema } from "../../packages/policy-schema/src/index";
 
 // Regression test for the zod call-object stripping bug (ground-truth §6 in
-// jarvis-99-phase-10-16-execution-plan.md): the old `call` sub-schema was
+// docs/history/phase-10-16-execution-plan.md): the old `call` sub-schema was
 // `z.object({ id: z.string() }).partial()` with NO .passthrough(), so zod's default
 // unknown-key stripping deleted call.customer.number and call.phoneNumberId on every
 // parse — silently breaking caller-identity resolution and tenant-by-phone routing.

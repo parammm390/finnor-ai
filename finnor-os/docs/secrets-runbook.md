@@ -52,7 +52,7 @@ The [loader](../packages/security/src/secrets.ts) reads infrastructure reference
 
 Production requires a managed provider by default. `ALLOW_PLAINTEXT_ENV_SECRETS=1` opts into the emergency override. The mounted-files provider loads process-wide infrastructure secrets. Tenant credential resolution follows the managed references described above.
 
-Use the [production contract](../../infra/deployment/production.contract.json) for compute classes, AWS roles and worker secret references. The frontend and API have distinct Vercel environments. The [release workflow](../../.github/workflows/production-release.yml) owns protected configuration and deployment. The [credential ledger](../../JARVIS-CREDENTIALS-LEDGER.md) identifies the corresponding surfaces.
+Use the [production contract](../../infra/deployment/production.contract.json) for compute classes, AWS roles and worker secret references. The [release workflow](../../.github/workflows/production-release.yml) owns protected configuration and deployment. The [credential ledger](../../docs/release/credential-ledger.md) identifies the corresponding surfaces.
 
 ## Verify a rotation
 

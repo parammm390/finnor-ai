@@ -381,7 +381,7 @@ try {
     assert.deepEqual([...new Set(target.cases.map(c => c.recovery))].sort(), ["ARTIFACT", "CHECKPOINT", "CLAIM", "PARTIAL_CONSENT"]);
     for (const [path, expected] of Object.entries(target.sourceSha256)) {
       assert(!isAbsolute(path) && !relative(target.sourceRoot, resolve(target.sourceRoot, path)).startsWith(".."));
-      assert(!path.split("/").some(name => name.startsWith(".env")) && !path.includes("JARVIS-CREDENTIALS-LEDGER.md"));
+      assert(!path.split("/").some(name => name.startsWith(".env")) && !/(?:^|\/)(?:jarvis-credentials-ledger|credential-ledger)\.md$/i.test(path));
       assert(!path.startsWith("docs/centropy/evidence/"));
       const actual = await realpath(resolve(target.sourceRoot, path));
       assert(!relative(target.sourceRoot, actual).startsWith(".."));

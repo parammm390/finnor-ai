@@ -95,13 +95,6 @@
     color: #081827;
   }
 
-  @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-    html[data-custom-cursor],
-    html[data-custom-cursor] * {
-      cursor: none;
-    }
-  }
-
   ::selection {
     background: rgba(var(--jm-cyan), 0.22);
     color: #0f2437;
@@ -518,18 +511,6 @@
   .animate-pulse-glow {
     animation: pulse-glow 3s ease-in-out infinite;
   }
-
-  /* Split text helpers (gsap targets) */
-  .char,
-  .word {
-    display: inline-block;
-    will-change: transform, opacity;
-  }
-}
-
-/* Disable text selection on cursor wrapper */
-[data-cursor] {
-  user-select: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

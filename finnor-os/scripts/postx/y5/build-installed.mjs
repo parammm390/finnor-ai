@@ -36,7 +36,7 @@ const save=(name,body)=>writeFileSync(join(output,name),JSON.stringify(body,null
 const clonePaths=pairs=>execFileSync('/usr/bin/python3',['-I','-B',join(source,'finnor-os/scripts/postx/y5/clone-paths.py')],{
  input:JSON.stringify(pairs),stdio:['pipe','inherit','inherit'],env:{PATH:'/usr/bin:/bin',LANG:'C',TZ:'UTC'},timeout:300000});
 const git=(...a)=>execFileSync('git',['-C',source,...a],{encoding:'utf8',maxBuffer:8*1024*1024}).trim();
-const excluded=path=>path==='JARVIS-CREDENTIALS-LEDGER.md'||path.split('/').some(p=>['.git','.next','.vercel','.cache','.vite','evidence','node_modules'].includes(p)||/^\.env(?:\.|$)/.test(p));
+const excluded=path=>/(?:^|\/)(?:jarvis-credentials-ledger|credential-ledger)\.md$/i.test(path)||path.split('/').some(p=>['.git','.next','.vercel','.cache','.vite','evidence','node_modules'].includes(p)||/^\.env(?:\.|$)/.test(p));
 const tracked=execFileSync('git',['-C',source,'ls-files','-z'],{encoding:'utf8'}).split('\0').filter(Boolean);
 const ownPrefixes=[
  'finnor-os/packages/epistemic-runtime/src/uniform-algorithms/','finnor-os/packages/private-equity/src/uniform-algorithms/',

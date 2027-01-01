@@ -16,7 +16,7 @@ import { createUpstreamFixtureSupport } from '../s5/owner-fixture.mjs';
 import { createCapabilityLifecycle } from './lifecycle-fixture.mjs';
 import { admitGeneratedLifecycleControl } from './generated-admission-fixture.mjs';
 import { proveGovernedDispatch } from '../s6/governed-dispatch-proof.mjs';
-const out = resolve(process.env.FINNOR_S8_EVIDENCE_DIR ?? '../scope-8/scope-evidence/effect-reconciliation');
+const out = resolve(process.env.FINNOR_S8_EVIDENCE_DIR ?? '../verification/capability-lifecycle/scope-evidence/effect-reconciliation');
 await mkdir(out, { recursive: true });
 const sourcePaths = [...new Set([...requiredCapabilitySourcePaths, ...[
     'scripts/s8/run-effect-reconciliation-e2e.mts', 'scripts/s8/generated-admission-fixture.mts', 'scripts/s8/lifecycle-fixture.mts',

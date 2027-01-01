@@ -24,17 +24,15 @@ export async function sourceCut(){
  'finnor-os/apps/worker/src/queue.ts','finnor-os/packages/db/compute-contract.ts','finnor-os/packages/db/migration-head.ts',
  'finnor-os/packages/shared-types/src/evidence-execution.ts','finnor-os/packages/private-equity/src/index.ts','finnor-os/packages/db/migrations/0162_p5_interface_acquisition.sql',
  'finnor-os/packages/db/migrations-bundle.ts','finnor-os/scripts/generate-openapi.ts','finnor-os/openapi.json','scripts/centropy/generate-capability-manifest.mjs',
- 'src/lib/centropy/capability-manifest.generated.json','src/lib/jarvis/openapi-types.ts','finnor-os/scripts/p3/interface-worker.mts','package.json','package-lock.json','finnor-os/package.json','finnor-os/package-lock.json',
+ 'src/lib/centropy/capability-manifest.generated.json','src/lib/centropy/openapi-types.ts','finnor-os/scripts/p3/interface-worker.mts','package.json','package-lock.json','finnor-os/package.json','finnor-os/package-lock.json',
  'scripts/centropy/generate-openapi-client.mjs','src/components/centropy/lib/api.ts','src/components/centropy/lib/centropy-auth.tsx','src/components/centropy/product/contracts.ts',
  'src/components/centropy/shell/CentropyWorkspace.tsx','src/components/centropy/shell/centropy.css',
  'src/app/api/centropy/[...path]/route.ts','src/app/api/centropy/[...path]/proxy-config.ts','src/lib/centropy/supabase-browser.ts',
  'finnor-os/apps/api/lib/auth.ts','finnor-os/packages/security/src/auth.ts','tailwind.config.ts','next.config.mjs',
  'tsconfig.json','finnor-os/tsconfig.json','finnor-os/tsconfig.base.json');
  return await Promise.all([...new Set(paths)].sort().map(async path=>{
-  const currentPath=path==='src/lib/jarvis/openapi-types.ts'?'src/lib/centropy/openapi-types.ts':path;
-  const provenance=currentPath===path?{}:{originalPath:path,relocation:'PUBLISHED_CENTROPY_CLIENT_GENERATED_FROM_JOINED_BACKEND_OPENAPI'};
-  try{return {path:currentPath,...provenance,sha256:sha(await readFile(join(repo,currentPath))),present:true};}
-  catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;return {path:currentPath,...provenance,sha256:null,present:false};}
+  try{return {path,sha256:sha(await readFile(join(repo,path))),present:true};}
+  catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;return {path,sha256:null,present:false};}
  }));
 }
 export async function evidence(kind:string){

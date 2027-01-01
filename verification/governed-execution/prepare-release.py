@@ -2,10 +2,10 @@
 """Build a review candidate. No keys, signatures, deployment or admission issued."""
 import hashlib, json, os, pathlib, shutil, subprocess, sys, datetime
 
-repo = pathlib.Path(__file__).resolve().parents[1]
+repo = pathlib.Path(__file__).resolve().parents[2]
 workspace = repo / 'finnor-os'
-out = pathlib.Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else repo / 'scope-6/release-candidate'
-inventory = repo / 'scope-6/completion-inventory.md'
+out = pathlib.Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else repo / 'verification/governed-execution/release-candidate'
+inventory = repo / 'verification/governed-execution/completion-inventory.md'
 frozen = 'c45c2e5915fad5c8d0e8af2cfe9e1be76b866ef7b50ccbd830a6130a18305373'
 def sha(p):
     digest = hashlib.sha256()
@@ -99,7 +99,7 @@ manifest = {
     'businessOwnerPublicKey': None, 'nativeOwnerPublicKey': None,
     'providerAccountOrCredential': None, 'witnessBinding': None, 'evaluatorAccess': None},
  'qualification': 'Actual compiled source/native package candidate. Null production bindings are external evidence not supplied, never invented.',
- 'rerun': 'python3 scope-6/prepare-release.py',
+ 'rerun': 'python3 verification/governed-execution/prepare-release.py',
 }
 (out / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
 print(json.dumps({'output': str(out), 'compiled': True, 'sourceSnapshotUnchanged': True,

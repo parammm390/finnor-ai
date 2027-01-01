@@ -1,5 +1,4 @@
-// GET /api/read-models/:view — Phase 6 cross-entity read-models (docs/jarvis-90-
-// execution-blueprint.md §6), exposed directly so the dealer console (or any future
+// GET /api/read-models/:view — Phase 6 cross-entity read-models (docs/history/execution-blueprint.md §6), exposed directly so the dealer console (or any future
 // dashboard) can query the same real, typed views workflow 6's daily digest already
 // consumes — one query per named view, no LLM involved.
 

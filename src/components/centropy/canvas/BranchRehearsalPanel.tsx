@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { getCurrentAccessToken, useCentropyAuth as useJarvisAuth } from '@/components/centropy/lib/centropy-auth'
+import { getCurrentAccessToken, useCentropyAuth } from '@/components/centropy/lib/centropy-auth'
 import { centropyPost } from '@/components/centropy/lib/api'
 import { userMessage } from "../lib/user-message"
 type CheckpointControl = 'checkpoint-revoke' | 'checkpoint-purge'
@@ -9,7 +9,7 @@ type BranchAction = 'inspect' | 'checkpoint' | 'resume' | 'cancel' | 'continue' 
 type BranchOperation = BranchAction | 'list' | 'prepare' | 'submit' | 'compare'
 type Branch = { branchId: string; status: string; currentness?: string; kind?: string; profile?: string; result?: { evidenceClass: string; result: Record<string, unknown>; check: { passed: boolean }; cost: { reconciliation: string } } | null; checkpointId?: string | null; checkpoint?: { checkpointId: string; status: 'RECORDED' | 'REVOKED' | 'EXPIRED' | 'ERASED' | 'UNAVAILABLE'; expiresAt: string | null } | null }
 export function BranchRehearsalPanel({ workId, rootId }: { workId: string; rootId: string }) {
-  const { session, loading } = useJarvisAuth()
+  const { session, loading } = useCentropyAuth()
   const [branches, setBranches] = useState<Branch[]>([])
   const [selected, setSelected] = useState<string[]>([])
   const [kind, setKind] = useState('pure')

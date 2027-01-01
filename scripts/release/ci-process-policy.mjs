@@ -90,7 +90,6 @@ function verifyWorkflowSet(workflows, workflowJob, productionConcurrencyGroup) {
     .map(scope => `            type=gha,scope=${scope}-` + "${{ runner.arch }}")
     .join("\n")
   require(imageCheck.includes("cache-from: |\n" + cacheImports)
-    && workflowJob(production, "runtime-artifact").includes("cache-from: |\n" + cacheImports)
     && imageCheck.includes("cache-to: ${{ github.event_name != 'pull_request' && format('type=gha,mode=max,scope=finnor-worker-{0}', runner.arch) || '' }}"),
     "the worker smoke must read shared build caches without exporting a cache on pull requests")
   require(/^  push:\n    branches: \[main\]\n    paths:/m.test(workerCacheWorkflow)
@@ -231,20 +230,7 @@ function verifyWorkflowSet(workflows, workflowJob, productionConcurrencyGroup) {
     "production configuration must be checked before source checks or certification without production authority")
   require(workflowJob(production, "security-release-gate").includes("run_dependency_scan: true"),
     "manually dispatched production releases must run the same dependency scan as pushes")
-  const runtimeArtifact = workflowJob(production, "runtime-artifact")
   const installNativeImageInputs = /^ +(?:run: )?python3 -B finnor-os\/scripts\/project-z\/z4\/ci-native\.py install [^\n]* --image-context$/m
-  const verifyAfterNativeInstall = runtimeArtifact.lastIndexOf("node scripts/release/verify-release.mjs")
-  const smokeAt = runtimeArtifact.indexOf("bash scripts/release/smoke-worker-image.sh")
-  const publishAt = runtimeArtifact.indexOf("bash scripts/release/publish-runtime-image.sh")
-  require(runtimeArtifact.includes("needs: [release-target, post-merge-certification, backend-release-gate]")
-    && jobCondition(runtimeArtifact) === `${certifiedFor("legacy")} && needs.backend-release-gate.result == 'success'`
-    && runtimeArtifact.includes("needs.backend-release-gate.outputs.z4_native_artifact")
-    && installNativeImageInputs.test(runtimeArtifact)
-    && verifyAfterNativeInstall > runtimeArtifact.search(installNativeImageInputs) && verifyAfterNativeInstall < smokeAt
-    && runtimeArtifact.includes("FINNOR_REQUIRE_Z4_ASSETS=1")
-    && !/FINNOR_LEGACY_DEPLOY_ENABLED|VERCEL_TOKEN|configure-aws-credentials|environment: production|id-token: write/.test(runtimeArtifact)
-    && smokeAt >= 0 && publishAt > smokeAt,
-    "the certified runtime image must verify clean source after native installation, pass the owner smoke, and publish without production credentials")
   require(ci.includes("value: ${{ jobs.project-z-native-assets.outputs.artifact_name }}")
     && imageCheck.includes("needs: project-z-native-assets")
     && imageCheck.includes("needs.project-z-native-assets.outputs.artifact_name")
@@ -319,12 +305,9 @@ function verifyWorkflowSet(workflows, workflowJob, productionConcurrencyGroup) {
     && ec2Deploy.includes("${{ needs.runtime-arm64-artifact.outputs.image_ref }}")
     && ec2Deploy.includes("${{ needs.runtime-arm64-artifact.outputs.image_id }}"),
     "Virginia activation must preflight and migrate in protected CI using the certified ARM64 runtime and no Vercel dependency")
-  const deployment = workflowJob(production, "release")
-  require(deployment.includes("needs: [release-target, post-merge-certification, runtime-artifact]")
-    && jobCondition(deployment) === `${normalDeployment} && ${certifiedFor("legacy")} && needs.runtime-artifact.result == 'success'`
-    && deployment.includes("RUNTIME_IMAGE: ${{ needs.runtime-artifact.outputs.image_ref }}")
-    && deployment.includes('docker pull "$RUNTIME_IMAGE"'),
-    "production authority must wait for certification and consume the verified runtime image by digest")
+  require(!/^  (?:release|runtime-artifact):/m.test(production)
+    && !/deploy-production\.mjs|deploy-aws-compute-plane\.mjs|VERCEL_TOKEN|target=legacy/.test(production),
+    "production publication must use only the certified EC2 jobs")
   const prepReceipt = workflowJob(production, "ec2-recovery-prepared")
   require(ec2Stage.includes(`FINNOR_EC2_EXISTING_ORIGIN_ONLY: ${'$'}{{ ${existingStage} }}`)
     && ec2Deploy.includes(`FINNOR_EC2_RECOVER_EXISTING_ORIGIN: ${'$'}{{ ${recoveryDispatch} }}`)
@@ -333,23 +316,21 @@ function verifyWorkflowSet(workflows, workflowJob, productionConcurrencyGroup) {
     && !/environment:|secrets\.|continue-on-error:/.test(prepReceipt)
     && prepReceipt.includes('"$STAGE_RESULT" == success')
     && prepReceipt.includes('"$IMAGE_RESULT" == success')
-    && prepReceipt.includes('"$ACTIVATE_RESULT" == skipped')
-    && prepReceipt.includes('"$LEGACY_RESULT" == skipped'),
-    "recovery preparation must keep protected staging and cannot count activation or legacy deploy as preparation")
+    && prepReceipt.includes('"$ACTIVATE_RESULT" == skipped'),
+    "recovery preparation must keep protected staging and cannot count activation as preparation")
   const delivery = workflowJob(production, "production-delivery")
   const productionMutationLock = `    concurrency:\n      group: ${productionConcurrencyGroup}\n      cancel-in-progress: false\n`
-  require(!/^concurrency:/m.test(production) && [ec2Stage, ec2Deploy, deployment].every(job => job.includes(productionMutationLock)),
+  require(!/^concurrency:/m.test(production) && [ec2Stage, ec2Deploy].every(job => job.includes(productionMutationLock)),
     "certification must run independently while production mutations share a non-cancelling lock")
   require(jobCondition(delivery) === `${normalDeployment} && always() && ${canonicalRef}`
-    && delivery.includes("needs: [release-target, post-merge-certification, release, ec2-stage, ec2-deploy]")
+    && delivery.includes("needs: [release-target, post-merge-certification, ec2-stage, ec2-deploy]")
     && delivery.includes("TARGET_RESULT: ${{ needs.release-target.result }}")
     && delivery.includes("CERTIFICATION_RESULT: ${{ needs.post-merge-certification.result }}")
-    && delivery.includes("DEPLOY_RESULT: ${{ needs.release.result }}")
+    && delivery.includes("EC2_STAGE_RESULT: ${{ needs.ec2-stage.result }}")
     && delivery.includes("EC2_DEPLOY_RESULT: ${{ needs.ec2-deploy.result }}"),
     "production delivery must check certification and deployment even when deployment was skipped")
   require(delivery.includes('node scripts/release/verify-observed-delivery.mjs --output "$RUNNER_TEMP/observed-delivery.json"')
     && delivery.includes("EC2_DELIVERY_READBACK: ${{ needs.ec2-deploy.outputs.delivery_readback }}")
-    && delivery.includes("LEGACY_DELIVERY_READBACK: ${{ needs.release.outputs.delivery_readback }}")
     && delivery.includes("path: ${{ runner.temp }}/observed-delivery.json"),
     "production delivery must enforce and retain the receipt from independent runtime and public readbacks")
   require(!/run-p8-production-water-retirement\.mjs|release:scope5:rollout/.test(production), "software release must leave separately protected effects off")

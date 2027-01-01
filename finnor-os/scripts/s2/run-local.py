@@ -14,7 +14,7 @@ environment = {k: v for k, v in os.environ.items() if k in ("PATH", "HOME", "TMP
 environment.update(NODE_ENV="test", CI="1", LOG_LEVEL="silent",
                    FINNOR_TEST_MANAGED_EXTENSIONS="omit", AUTH_DEV_BYPASS="1",
                    RATE_LIMIT_PER_MINUTE="100000")
-output = repo / "scope-2/scope-evidence" / ("run-" + datetime.now(timezone.utc).strftime("%Y-%m-%dT%H-%M-%S") + "-" + str(uuid.uuid4())[:8])
+output = repo / "verification/measurement-design/scope-evidence" / ("run-" + datetime.now(timezone.utc).strftime("%Y-%m-%dT%H-%M-%S") + "-" + str(uuid.uuid4())[:8])
 output.mkdir(parents=True)
 environment["FINNOR_S2_EVIDENCE_DIR"] = str(output)
 with (output / "runner.log").open("w") as log:

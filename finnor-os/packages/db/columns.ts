@@ -1,5 +1,5 @@
 // Shared column helpers for the canonical business data platform (Phase 1 of
-// docs/jarvis-90-execution-blueprint.md). Money/provenance/archive conventions live
+// docs/history/execution-blueprint.md). Money/provenance/archive conventions live
 // here once so every new table follows the same rules instead of re-deriving them.
 
 import { customType, numeric, text, timestamp } from "drizzle-orm/pg-core";

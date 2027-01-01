@@ -25,7 +25,7 @@ entries, excluded, total = [], [], 0
 
 def omit(name):
     parts = pathlib.PurePosixPath(name).parts
-    return name == 'JARVIS-CREDENTIALS-LEDGER.md' or any(
+    return name.lower() in ('credential-ledger.md', 'jarvis-credentials-ledger.md') or any(
         part in ('.git', '.next', '.vercel', '.cache', '.vite', 'evidence', 'node_modules')
         or part == '.env' or part.startswith('.env.') for part in parts)
 

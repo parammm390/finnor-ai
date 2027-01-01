@@ -16,7 +16,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     );
     if (!row) return Response.json({ error: "Receipt not found" }, { status: 404 });
 
-    // jarvis-v3 P4.T1: predicted<->actual (§6⑦) lives one hop away from the
+    // predicted<->actual (§6⑦) lives one hop away from the
     // receipt itself — predictedReceipt/predictionDiff are columns on the
     // domain_action this receipt's workflow_step belongs to, not on
     // decision_receipts. Additive: a receipt with no domainActionId (a rare

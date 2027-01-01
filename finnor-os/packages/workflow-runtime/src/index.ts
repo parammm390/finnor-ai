@@ -1,4 +1,4 @@
-// Durable execution runtime (Phase 2, docs/jarvis-90-execution-blueprint.md §3).
+// Durable execution runtime (Phase 2, docs/history/execution-blueprint.md §3).
 // Command lifecycle, workflow steps, capability execution, inbox,
 // reconciliation, and governed runtime controls — driven through the existing Postgres job queue
 // (apps/worker/src/queue.ts), not a second queue system.

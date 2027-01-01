@@ -226,10 +226,10 @@ test("the actual image layout imports every worker owner and rechecks source cus
     assert.equal(observed.workerImported, true)
     assert.ok(observed.p4Sources > 20 && observed.m4Sources > 20)
     const ci = readFileSync(join(root, ".github/workflows/ci.yml"), "utf8")
-    const production = readFileSync(join(root, ".github/workflows/production-release.yml"), "utf8")
+    const armBuilder = readFileSync(join(root, ".github/workflows/arm64-runtime-build.yml"), "utf8")
     assert.match(ci, /^  worker-image:\n/m)
-    for (const workflow of [ci, production]) {
-      assert.match(workflow, /run: bash scripts\/release\/smoke-worker-image\.sh/)
+    for (const workflow of [ci, armBuilder]) {
+      assert.match(workflow, /bash scripts\/release\/smoke-worker-image\.sh/)
     }
     const ownerAt = smoke.indexOf('"$image" node --import=tsx scripts/r3/run-owner-e2e.mts')
     assert.ok(ownerAt > 0)

@@ -317,7 +317,7 @@ async function wholeReaderDeadline(e:any){
  await f.artifact('whole-reader-healthy-currentness.json',{observed,healthy});return {dir:f.dir,observed,preservedIncumbent:'43'};
 }
 async function contractDiscovery(e:any){
- const openapi=JSON.parse(await readFile(join(e.repo,'finnor-os/openapi.json'),'utf8')),manifest=JSON.parse(await readFile(join(e.repo,'src/lib/centropy/capability-manifest.generated.json'),'utf8')),client=await readFile(join(e.repo,'src/lib/jarvis/openapi-types.ts'),'utf8');
+ const openapi=JSON.parse(await readFile(join(e.repo,'finnor-os/openapi.json'),'utf8')),manifest=JSON.parse(await readFile(join(e.repo,'src/lib/centropy/capability-manifest.generated.json'),'utf8')),client=await readFile(join(e.repo,'src/lib/centropy/openapi-types.ts'),'utf8');
  const entries=Array.isArray(manifest)?manifest:manifest.capabilities??manifest.routes;
  const operations=['deliberation-submit','deliberation-read','deliberation-projection','deliberation-cancel','deliberation-resume','deliberation-reconcile','deliberation-calibrate','deliberation-evidence-read','deliberation-module-read'];
  const observed:any[]=[];

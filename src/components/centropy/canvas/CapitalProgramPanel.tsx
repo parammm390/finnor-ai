@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
-import { centropyPost as jarvisPost, CentropyApiError as JarvisApiError } from "@/components/centropy/lib/api"
-import { useCentropyAuth as useJarvisAuth } from "@/components/centropy/lib/centropy-auth"
+import { centropyPost, CentropyApiError } from "@/components/centropy/lib/api"
+import { useCentropyAuth } from "@/components/centropy/lib/centropy-auth"
 import { onBusinessInvalidation } from "@/components/centropy/lib/business-invalidation"
 import { DecisionWitnessViewSchema, type DecisionWitnessView } from "./decision-slice-view"
 import {
@@ -28,7 +28,7 @@ type DerivedInput = { key: string; nodeId: string; derivationId: string; output:
 export function CapitalProgramPanel({ workId, root }: {
   workId: string; root: { entityType: string; entityId: string }
 }) {
-  const auth = useJarvisAuth(), router = useRouter(), pathname = usePathname(), search = useSearchParams()
+  const auth = useCentropyAuth(), router = useRouter(), pathname = usePathname(), search = useSearchParams()
   const sessionScope = useRef({ token: auth.session?.access_token, version: 0 })
   if (sessionScope.current.token !== auth.session?.access_token)
     sessionScope.current = { token: auth.session?.access_token, version: sessionScope.current.version + 1 }
@@ -78,7 +78,7 @@ export function CapitalProgramPanel({ workId, root }: {
 
   const refresh = useCallback(async (id: string, epoch: number, lifecycleOnly = false) => {
     try {
-      const next = CapitalQueryViewSchema.parse(await jarvisPost(lifecycleOnly ? "company-brain/capital-program-status" : "company-brain/capital-program-read", { queryId: id }))
+      const next = CapitalQueryViewSchema.parse(await centropyPost(lifecycleOnly ? "company-brain/capital-program-status" : "company-brain/capital-program-read", { queryId: id }))
       if (epoch !== generation.current || scopeRef.current !== scope || document.visibilityState !== "visible") return
       if (next.workId !== workId || next.program && next.program.envelope.work.id !== workId) throw Error("Work binding differs.")
       setQuery({ scope, value: next })
@@ -89,7 +89,7 @@ export function CapitalProgramPanel({ workId, root }: {
     } catch (cause) {
       if (epoch !== generation.current || scopeRef.current !== scope) return
       clear(); setPolicies(null)
-      setError(cause instanceof JarvisApiError && [401, 403, 404].includes(cause.status)
+      setError(cause instanceof CentropyApiError && [401, 403, 404].includes(cause.status)
         ? "Arrangements are unavailable in your current access scope. Values cleared."
         : "Current arrangements could not be verified. Values cleared. Reload or recompile.")
     }
@@ -167,9 +167,9 @@ export function CapitalProgramPanel({ workId, root }: {
     try { await run(epoch) }
     catch (cause) {
       if (!active(epoch)) return
-      clear(); setPolicies(null); setError(cause instanceof JarvisApiError && cause.status === 409
+      clear(); setPolicies(null); setError(cause instanceof CentropyApiError && cause.status === 409
         ? `Owner refused: ${userMessage(cause, "Request conflict")}. No capital was reserved or effect prepared.`
-        : cause instanceof JarvisApiError && [401, 403, 404].includes(cause.status)
+        : cause instanceof CentropyApiError && [401, 403, 404].includes(cause.status)
           ? "Arrangements are unavailable in your current access scope. Values cleared."
           : userMessage(cause, "Arrangements unavailable. Values cleared."))
     } finally { if (writing.current === epoch) { writing.current = null; setBusy(false) } }
@@ -177,7 +177,7 @@ export function CapitalProgramPanel({ workId, root }: {
   function loadPolicies() {
     void perform("Reading current permitted arrangements…", async epoch => {
       clear()
-      const context = CapitalContextViewSchema.parse(await jarvisPost("company-brain/capital-program-context", { workId, root }))
+      const context = CapitalContextViewSchema.parse(await centropyPost("company-brain/capital-program-context", { workId, root }))
       if (context.workId !== workId) throw Error("Owner returned a different Work.")
       if (!active(epoch)) return
       const eligible = context.policies.filter(item => item.resultState === "POLICY_AVAILABLE")
@@ -205,7 +205,7 @@ export function CapitalProgramPanel({ workId, root }: {
       const structures = ["IMMEDIATE", ...(staged ? ["STAGED"] : []), ...(observable ? ["OBSERVABLE_STAGE"] : []), ...(inquiry ? ["INQUIRY_OPTION"] : []), ...(waitStop ? ["WAIT_STOP"] : [])]
       const financialNode = financialKind.startsWith("debt_input.") ? `debt_input.${facilityId}.${financialKind.slice("debt_input.".length)}` : financialKind
       const horizon = policy.mandate.horizon
-      const accepted = CapitalAcceptedViewSchema.parse(await jarvisPost("company-brain/capital-program-submit", {
+      const accepted = CapitalAcceptedViewSchema.parse(await centropyPost("company-brain/capital-program-submit", {
         schema: "finnor.capital-program-request.v2", workId, idempotencyKey: crypto.randomUUID(),
         incumbentPolicyRef: policy.ref, purpose,
         ...(exactSource ? { robust: { schema: "finnor.r2.request.v1", domainProfile: "S4_8_ACTIONS_8_INSTRUMENTS_24_PERIODS_S5_32_WORLDS_EXACT_FINITE",
@@ -235,7 +235,7 @@ export function CapitalProgramPanel({ workId, root }: {
     const id = current.queryId
     void perform(operation === "cancel" ? "Cancelling new search work…" : "Rechecking the original Work and grant…", async epoch => {
       clear()
-      const response = await jarvisPost(`company-brain/capital-program-${operation}`, {
+      const response = await centropyPost(`company-brain/capital-program-${operation}`, {
         queryId: id, ...(operation === "recompile" ? { idempotencyKey: crypto.randomUUID() } : {}),
       })
       if (!active(epoch)) return
@@ -248,7 +248,7 @@ export function CapitalProgramPanel({ workId, root }: {
     opener.current = button
     const id = current.queryId
     void perform("Reading exact current arrangement witnesses…", async epoch => {
-      const response = CapitalWitnessViewSchema.parse(await jarvisPost("company-brain/capital-program-witness", { queryId: id, candidateDigest }))
+      const response = CapitalWitnessViewSchema.parse(await centropyPost("company-brain/capital-program-witness", { queryId: id, candidateDigest }))
       if (response.candidate.semanticDigest !== candidateDigest) throw Error("Witness does not match this arrangement.")
       if (!active(epoch)) return
       setWitness({ scope, value: response }); requestAnimationFrame(() => inspection.current?.focus())
@@ -259,7 +259,7 @@ export function CapitalProgramPanel({ workId, root }: {
     const ref = program.evidenceSlice
     const epoch = generation.current, sourceEpoch = ++sourceGeneration.current
     setSourceWitness(null)
-    void jarvisPost("company-brain/decision-slice-witness", { sliceRef: ref, variableId }).then(value => {
+    void centropyPost("company-brain/decision-slice-witness", { sliceRef: ref, variableId }).then(value => {
       const parsed = DecisionWitnessViewSchema.parse(value)
       if (parsed.sliceRef.contentDigest !== ref.contentDigest || parsed.variable.id !== variableId) throw Error("Source witness binding differs.")
       if (active(epoch) && sourceEpoch === sourceGeneration.current) setSourceWitness({ scope, value: parsed })
@@ -269,7 +269,7 @@ export function CapitalProgramPanel({ workId, root }: {
     if (!current) return
     const id = current.queryId
     void perform("Revalidating executable bytes before download…", async epoch => {
-      const response = CapitalModuleViewSchema.parse(await jarvisPost("company-brain/capital-program-module", { queryId: id, moduleDigest }))
+      const response = CapitalModuleViewSchema.parse(await centropyPost("company-brain/capital-program-module", { queryId: id, moduleDigest }))
       const bytes = new TextEncoder().encode(response.bytes)
       const sha = [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))].map(value => value.toString(16).padStart(2, "0")).join("")
       if (sha !== response.sha256 || response.ref.contentDigest !== moduleDigest) throw Error("Downloaded bytes failed their content check.")
@@ -283,7 +283,7 @@ export function CapitalProgramPanel({ workId, root }: {
     if (!current || !program) return
     const id = current.queryId, programDigest = program.ref.contentDigest
     void perform("Reviewing the exact current native model branch…", async epoch => {
-      const response = await jarvisPost("company-brain/capital-program-select", {
+      const response = await centropyPost("company-brain/capital-program-select", {
         queryId: id, candidateDigest, idempotencyKey: crypto.randomUUID(), intent: "MODEL_BRANCH_REVIEW",
       }) as { review?: unknown }
       const review = CapitalBranchReviewViewSchema.parse(response.review)
@@ -378,7 +378,7 @@ export function CapitalProgramPanel({ workId, root }: {
         <button type="button" disabled={busy || !item.policyRef || item.disposition !== "CHECKED_MODEL_RELATIVE"} onClick={() => reviewBranch(item.semanticDigest)}>Review current model branch</button>
         <button type="button" disabled={busy || !item.policyRef} onClick={() => {
           const id = current!.queryId
-          void perform("Checking current owner selection requirements…", async () => { await jarvisPost("company-brain/capital-program-select", { queryId: id, candidateDigest: item.semanticDigest, idempotencyKey: crypto.randomUUID() }) })
+          void perform("Checking current owner selection requirements…", async () => { await centropyPost("company-brain/capital-program-select", { queryId: id, candidateDigest: item.semanticDigest, idempotencyKey: crypto.randomUUID() }) })
         }}>Check owner selection</button></div>
       </article>)}</div>
       {reviews.length ? <section aria-label="Native model branch reviews"><h4>Reviewed native model branches</h4><p>Reference-model choices only. No decision coverage, capital reservation, agreement or effect authority.</p><ul>{reviews.map(item => <li key={item.ref.contentDigest}>Period {item.decision.period}: {item.choice.actionId}, reviewed {item.decision.knowledgeAt}.</li>)}</ul></section> : null}

@@ -2,7 +2,7 @@
 import json, os, pathlib, subprocess, sys, uuid
 from datetime import datetime, timezone
 repo=pathlib.Path(__file__).resolve().parents[3]
-evidence_root=pathlib.Path(os.environ.get('FINNOR_S4_CI_EVIDENCE_DIR', str(repo/'scope-4/scope-evidence')))
+evidence_root=pathlib.Path(os.environ.get('FINNOR_S4_CI_EVIDENCE_DIR', str(repo/'verification/contingent-behavior/scope-evidence')))
 output=evidence_root/('run-'+datetime.now(timezone.utc).strftime('%Y-%m-%dT%H-%M-%S')+'-'+str(uuid.uuid4())[:8])
 output.mkdir(parents=True)
 env={k:v for k,v in os.environ.items() if k in ('PATH','HOME','TMPDIR')}

@@ -209,7 +209,7 @@ def install(args, temporary_cache=None):
         assert path.is_file() and not path.is_symlink()
         relative = path.relative_to(source)
         assert "node_modules" not in relative.parts and not any(p.startswith(".env") for p in relative.parts)
-        assert relative.name != "JARVIS-CREDENTIALS-LEDGER.md"
+        assert relative.name.lower() not in ("credential-ledger.md", "jarvis-credentials-ledger.md")
         assert not str(relative).startswith("docs/centropy/evidence/")
         target = pack/relative
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -373,7 +373,7 @@ def install(args, temporary_cache=None):
     exact_generated_next_env = import_count == 2 and (pack/"next-env.d.ts").read_text() == expected_next_env
     forbidden = [p for p in generated if not (p == "next-env.d.ts" and exact_generated_next_env or
                  p.endswith(".generated.ts") or p.endswith(".generated.json") or
-                 p in {"finnor-os/openapi.json", "src/lib/centropy/openapi-types.ts", "src/lib/jarvis/openapi-types.ts",
+                 p in {"finnor-os/openapi.json", "src/lib/centropy/openapi-types.ts",
                        "finnor-os/packages/private-equity/src/system-identification/core-child.generated.mjs",
                        "docs/centropy/capability-coverage.json",
                        "finnor-os/apps/api/next-env.d.ts", "finnor-os/apps/api/tsconfig.json"})]

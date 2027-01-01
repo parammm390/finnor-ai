@@ -117,7 +117,7 @@
         "finnor-os/apps/supplier-canary/vercel.json",
         "scripts/release/verify-supplier-canary-release.mjs"
       ],
-      "summary": "Verifier app/auth roles deploy from the same workspace on the legacy release route.",
+      "summary": "Verifier app and auth roles share a workspace. EC2 staging checks both origins.",
       "releaseComponents": [
         "supplierCanaryApp",
         "supplierCanaryAuth"
@@ -136,7 +136,7 @@
         ".github/workflows/production-release.yml#release-target",
         ".github/workflows/production-release.yml#production-delivery"
       ],
-      "summary": "Exact-revision release target and final delivery check. Legacy and Virginia configurations are mutually exclusive; source certification alone is not deployment evidence.",
+      "summary": "Exact-revision release target and final delivery check. Virginia EC2 is the only accepted target; source certification alone is not deployment evidence.",
       "current": ".github/workflows/production-release.yml"
     },
     {
@@ -152,7 +152,7 @@
         "infra/deployment/production-database-admission-policy.json",
         "infra/deployment/production-mutation-inventory.json"
       ],
-      "summary": "Schema, migration head, and admission/release inputs. The topology provider fields still describe the gated legacy route; they do not establish the active deployment.",
+      "summary": "Schema, migration head, and admission/release inputs. The topology provider fields still describe legacy validation inputs; they do not establish the active deployment.",
       "current": "infra/deployment/production.contract.json"
     },
     {
@@ -176,13 +176,12 @@
     },
     {
       "id": "production-legacy",
-      "status": "gated",
-      "owners": [".github/workflows/production-release.yml#release"],
+      "status": "historical",
+      "owners": ["scripts/release/deploy-production.mjs"],
       "check": {
         "script": "release:preflight"
       },
       "entrypoints": [
-        ".github/workflows/production-release.yml#release",
         "infra/aws/finnor-production.yaml",
         "infra/aws/finnor-model-runtime.yaml",
         "infra/deployment/vercel-build-settings.json",
@@ -190,7 +189,7 @@
         "scripts/release/deploy-aws-compute-plane.mjs",
         "scripts/release/verify-production-parity.mjs"
       ],
-      "summary": "Explicit FINNOR_LEGACY_DEPLOY_ENABLED route: Vercel frontend/API and supplier canaries, plus the Fargate compute plane.",
+      "summary": "Retired Vercel and Fargate helpers retained for contract checks. Production CI rejects these writers.",
       "releaseComponents": [
         "frontend",
         "api"
@@ -241,7 +240,6 @@
         ".github/workflows/production-release.yml#root-release-gate",
         ".github/workflows/production-release.yml#post-merge-certification",
         ".github/workflows/production-release.yml#frontend-artifact",
-        ".github/workflows/production-release.yml#runtime-artifact",
         ".github/workflows/production-release.yml#runtime-arm64-artifact",
         ".github/workflows/arm64-runtime-build.yml",
         ".github/workflows/arm64-runtime-qualification.yml",
@@ -400,9 +398,9 @@
       },
       "entrypoints": [
         "finnor-os/docs/phase-status.md",
-        "finnor-os/docs/jarvis-90-execution-blueprint.md",
-        "finnor-os/docs/jarvis-95-certification.md",
-        "finnor-os/docs/jarvis-99-roadmap.md",
+        "finnor-os/docs/history/execution-blueprint.md",
+        "finnor-os/docs/history/certification.md",
+        "finnor-os/docs/history/roadmap.md",
         "docs/release/private-equity-phase4.md",
         "docs/release/evidence",
         "docs/release/completed-release-2026-10-08"
@@ -410,9 +408,9 @@
       "summary": "Revision-scoped evidence, not current operating guidance. Selected receipts and historical indexes are content-pinned; use existing phase-specific seals/runners for nested evidence.",
       "seals": {
         "finnor-os/docs/phase-status.md": "1638b65f3cfc081770e814baac91a959c69bbd27b057bce0e945b6fa4ad66f04",
-        "finnor-os/docs/jarvis-90-execution-blueprint.md": "03e10ef28a9f0dd1cc8ffdb9ddd126fe7ce0ee0c35f6f75c6f1aa94e5b24c226",
-        "finnor-os/docs/jarvis-95-certification.md": "cacb44251eebf5f6af0edefc50e8a52184e4dbf2776cc961abe1e26f29cee167",
-        "finnor-os/docs/jarvis-99-roadmap.md": "fe018db7fe363fa614b0967d617d8a26a7815372f3b371fc2baba2ad5f3a8814",
+        "finnor-os/docs/history/execution-blueprint.md": "03e10ef28a9f0dd1cc8ffdb9ddd126fe7ce0ee0c35f6f75c6f1aa94e5b24c226",
+        "finnor-os/docs/history/certification.md": "cacb44251eebf5f6af0edefc50e8a52184e4dbf2776cc961abe1e26f29cee167",
+        "finnor-os/docs/history/roadmap.md": "fe018db7fe363fa614b0967d617d8a26a7815372f3b371fc2baba2ad5f3a8814",
         "docs/release/private-equity-phase4.md": "e55aa3a5c08c7f9c57f8b40b905393a6f8159b8bf2f980f42a02414a54e6bbd4"
       }
     }
@@ -432,15 +430,7 @@
         "ec2",
         "ec2"
       ],
-      "reason": "The gated legacy release and existing validators still consume these fields. Do not reinterpret them as live topology or change them without migrating their callers."
-    },
-    {
-      "id": "alternate-vercel-console-instructions",
-      "source": "finnor-os/infra/deployment/vercel.json",
-      "claim": "comment",
-      "actual": "Deploy apps/api and apps/console as two Vercel projects, each with Root Directory set to finnor-os/apps/api and finnor-os/apps/console respectively. Env vars per finnor-os/.env.example.",
-      "expected": null,
-      "reason": "This deploy instruction describes an alternate configuration, not the root frontend selected by production-release.yml. Keep until external project, consumer and recovery inventory is verified."
+      "reason": "Legacy validators and compatibility helpers still consume these fields. Do not reinterpret them as live topology or change them without migrating their callers."
     }
   ]
 }

@@ -14,7 +14,7 @@ const consoleDescriptor = "finnor-os/infra/deployment/vercel.json"
 const m1Store = "finnor-os/packages/private-equity/src/decision-slice/store.ts"
 const statuses = ["canonical", "gated", "recovery-only", "historical"]
 const idPattern = /^[a-z][a-z0-9-]*$/
-const historical = path => /^(?:docs\/release\/(?:evidence|completed-release-\d{4}-\d{2}-\d{2})(?:\/|$)|docs\/release\/private-equity-phase4\.md$|finnor-os\/docs\/(?:phase-status|jarvis-(?:90-execution-blueprint|95-certification|99-roadmap))\.md$)/.test(path)
+const historical = path => /^(?:docs\/release\/(?:evidence|completed-release-\d{4}-\d{2}-\d{2})(?:\/|$)|docs\/release\/private-equity-phase4\.md$|finnor-os\/docs\/(?:phase-status|history\/(?:execution-blueprint|certification|roadmap))\.md$)/.test(path)
 
 function filesUnder(directory, list) {
   return list(directory).flatMap(entry => {
@@ -30,7 +30,7 @@ function workflowJobs(text) {
   return [...section.matchAll(/^  ([\w-]+):[ \t]*(?:#[^\r\n]*)?\r?$/gm)].map(([, name]) => name)
 }
 
-function inspectRoutes({ list, read, json, has, entries, contracts, components, check }) {
+function inspectRoutes({ list, read, json, has, entries, components, check }) {
   const workflows = list(".github/workflows").map(entry => ".github/workflows/" + entry.name).filter(path => /\.ya?ml$/.test(path))
   const packageNames = new Map()
   for (const directory of ["apps", "finnor-os/apps", "finnor-os/packages"]) {
@@ -81,7 +81,7 @@ function inspectRoutes({ list, read, json, has, entries, contracts, components, 
         const job = workflowJob(text, name)
         for (const [, component] of job.matchAll(/\bnode\s+(?:\.\/)?scripts\/release\/deploy-production\.mjs\s+["']?([\w-]+)/g)) {
           check(components.has(component), path + "#" + name + ": unowned production deploy target " + component)
-          check(path + "#" + name === contracts.get("production-legacy")?.owners[0], path + "#" + name + ": deployment outside the registered legacy writer")
+          check(false, path + "#" + name + ": retired Vercel deployment in production workflow")
         }
       }
     }
@@ -185,6 +185,7 @@ export function verifySystemContracts(root, registry) {
   const historicalRoots = ["docs/release/evidence",
     ...list("docs/release").filter(item => item.isDirectory()).map(item => "docs/release/" + item.name).filter(historical),
     ...list("docs/release").filter(item => item.isFile()).map(item => "docs/release/" + item.name).filter(historical),
+    ...list("finnor-os/docs/history").map(item => "finnor-os/docs/history/" + item.name).filter(historical),
     ...list("finnor-os/docs").filter(item => item.isFile()).map(item => "finnor-os/docs/" + item.name).filter(historical)]
   for (const path of historicalRoots) check(contracts.get(entries.get(path))?.status === "historical", "Historical proof missing from historical index: " + path)
 
@@ -234,7 +235,7 @@ export function verifySystemContracts(root, registry) {
   }
 
   if (errors.size === 0) {
-    inspectRoutes({ list, read, json, has, entries, contracts, components, check })
+    inspectRoutes({ list, read, json, has, entries, components, check })
     inspectWriters({ list, read, contracts, check })
   }
   return [...errors]

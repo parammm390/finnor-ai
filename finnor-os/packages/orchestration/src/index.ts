@@ -391,7 +391,7 @@ export class FinnorOrchestrator implements Orchestrator {
   }
 
   /** Instruction (voice transcript or text) → plan → gate-or-execute each action.
-   *  jarvis-v3 P3.T3: when the caller supplies a client-minted `instructionId`
+   *  when the caller supplies a client-minted `instructionId`
    *  (`POST /api/actions`'s new optional field, P3.T4), this method's own real
    *  phases are traced into `instruction_events` (migration 0062) — the frontend's
    *  400ms poll is what makes the UNDERSTOOD/PLAN blocks stream in as this actually

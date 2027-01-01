@@ -31,7 +31,6 @@ ARCHIVE = (
     "AGENTS.md", "README.md", "THIRD_PARTY_NOTICES.md", "package.json", "package-lock.json",
     "next.config.mjs", "next-env.d.ts", "tsconfig.json", "postcss.config.mjs", "tailwind.config.ts",
     "eslint.config.mjs", ".eslintrc.cjs", "instrumentation.ts", "instrumentation-client.ts",
-    "sentry.client.config.ts", "sentry.server.config.ts", "sentry.edge.config.ts",
     "scope-z/prompts/qualification-families.json",
 )
 
