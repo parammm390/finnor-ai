@@ -12,6 +12,8 @@ import { ObligationOperationSchemas } from "../../private-equity/src/obligation-
 import { NativeServiceIRSchema } from "../../private-equity/src/real-world-service/boundaries";
 import { PeDomainError, type PeMutationContext } from "../../private-equity/src/types";
 
+export * from "./execution";
+
 const same = (a: unknown, b: unknown) => epistemicHash(a) === epistemicHash(b);
 const withheld = { executionAuthorityGranted: false, automaticMutationRetry: false,
   settlementEstablished: false, resourceReleaseGranted: false, attributionGranted: false } as const;
