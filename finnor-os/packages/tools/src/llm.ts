@@ -173,6 +173,55 @@ export class LLMDeadlineExceededError extends Error {
   }
 }
 
+export type ProviderFailureIsolation = Readonly<{
+  reason: "selection" | "deadline" | "capacity" | "transport";
+  allowDependentCommitments: false;
+  allowAuthorizedObservations: true;
+  allowSafetyTasks: true;
+  recoveryMessage: string;
+}>;
+
+const providerNetworkCodes = new Set([
+  "ECONNABORTED", "ECONNREFUSED", "ECONNRESET", "EPIPE", "ETIMEDOUT", "ENETDOWN", "ENETUNREACH",
+  "EHOSTUNREACH", "EAI_AGAIN", "ENOTFOUND", "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_HEADERS_TIMEOUT",
+  "UND_ERR_BODY_TIMEOUT", "UND_ERR_SOCKET",
+]);
+
+/** Classify a terminal error from a model or judge route, after its allowed fallback attempts. */
+export function classifyProviderOutage(error: unknown): ProviderFailureIsolation | null {
+  const seen = new Set<object>();
+  let reason: ProviderFailureIsolation["reason"] | undefined;
+  let current = error;
+  while (current !== null && typeof current === "object" && !seen.has(current)) {
+    seen.add(current);
+    const { name, status, statusCode, code, message, cause, $metadata } = current as {
+      name?: unknown; status?: unknown; statusCode?: unknown; code?: unknown; message?: unknown;
+      cause?: unknown; $metadata?: { httpStatusCode?: unknown };
+    };
+    if (name === "AbortError" || current instanceof Groq.APIUserAbortError) return null;
+    if (current instanceof LLMProviderSelectionError) reason = "selection";
+    else if (current instanceof LLMDeadlineExceededError || current instanceof Groq.APIConnectionTimeoutError ||
+        name === "ProviderTimeoutError" || name === "TimeoutError") reason = "deadline";
+    else if (current instanceof ComputeCapacityUnavailableError) reason = "capacity";
+    else if (current instanceof Groq.APIConnectionError ||
+        [status, statusCode, $metadata?.httpStatusCode].some(value =>
+          typeof value === "number" && Number.isInteger(value) && value >= 500 && value <= 599) ||
+        (typeof code === "string" && providerNetworkCodes.has(code)) ||
+        (current instanceof TypeError && typeof message === "string" && /^(?:fetch failed|Failed to fetch|NetworkError when attempting to fetch resource\.)$/i.test(message)) ||
+        (typeof message === "string" && (/^LLM_BOUNDED_PROVIDER_HTTP_5\d{2}$/.test(message) ||
+          /^(?:[\w-]+|Bedrock \([^\r\n]+\)) failed \(5\d{2}\)(?::|$)/.test(message)))) reason = "transport";
+    if (reason) break;
+    current = cause;
+  }
+  if (!reason) return null;
+  return {
+    reason, allowDependentCommitments: false, allowAuthorizedObservations: true, allowSafetyTasks: true,
+    recoveryMessage: reason === "selection"
+      ? "The required model route is unavailable. Pause new commitments that depend on it and ask your workspace administrator to check routing. Separately authorized reads and safety checks can continue."
+      : "The required model did not return a result. Pause new commitments that depend on it and retry the model step when service is available. Separately authorized reads and safety checks can continue.",
+  };
+}
+
 const DEFAULT_DEADLINE_MS: Record<LLMChannel, number> = {
   voice: 3_500,
   text: 8_000,
