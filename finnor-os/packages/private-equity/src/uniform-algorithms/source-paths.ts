@@ -1859,5 +1859,6 @@ export const UNIFORM_SOURCE_PATHS=[
   "finnor-os/packages/orchestration/src/execution/revocation.ts",
   "finnor-os/packages/orchestration/src/execution/saga.ts",
   "finnor-os/packages/orchestration/src/execution/store.ts",
-  "finnor-os/packages/orchestration/src/portfolio-relaxation.ts"
+  "finnor-os/packages/orchestration/src/portfolio-relaxation.ts",
+  "src/components/centropy/thread/MandateScope.tsx"
 ] as const;

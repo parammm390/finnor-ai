@@ -8,25 +8,25 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2027-01-02T00:24:53.850Z",
-  "sourceBaseCommit": "a705671be814ecaf304fb02843a1ce98f5b381db",
-  "manifestSha256": "f3da6cca2941ed2be17e0ef27121d40b1b5d8f11428068e3bfa835214d3749e5",
+  "generatedAt": "2027-01-02T01:20:11.654Z",
+  "sourceBaseCommit": "d5a65a1ebcf66375515736a3cf71b87199d80282",
+  "manifestSha256": "73f2a990c461368569d7c2fce139ffd0321dc6cf5de2224ff1435b9af0be8122",
   "formsSha256": "d4e244130c6f632b2f2ec5c1788f0b8d38af4343f462b611bc756417d3637538",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
   "counts": {
-    "total": 795,
-    "http": 712,
+    "total": 797,
+    "http": 714,
     "planner": 83,
-    "classified": 795,
+    "classified": 797,
     "classificationCoveragePercent": 100,
     "unclassified": 0,
     "backendApiWithoutMountedFrontend": 1,
-    "dynamicFrontendCalls": 108,
+    "dynamicFrontendCalls": 110,
     "unresolvedDynamicCalls": 0,
     "disposition": {
       "ACTIVE_TYPED_HUMAN_CONTROL": 164,
       "INTENTIONAL_COMPATIBILITY": 25,
-      "ACTIVE_DIRECT_FRONTEND_PATH": 448,
+      "ACTIVE_DIRECT_FRONTEND_PATH": 450,
       "RESTRICTED_SYSTEM_OR_ADMIN": 69,
       "PROVIDER_PROTOCOL_CALLBACK": 2,
       "INTENTIONAL_ALTERNATE_CANONICAL_INTAKE": 3,
@@ -594,6 +594,20 @@
       "route": "works/:ref/objective",
       "method": "POST",
       "line": 78,
+      "binding": "Canonical API import and finite TypeScript expression; source evidence only"
+    },
+    {
+      "file": "src/components/centropy/thread/MandateScope.tsx",
+      "route": "works/:ref/mandate-scope",
+      "method": "GET",
+      "line": 27,
+      "binding": "Canonical API import and finite TypeScript expression; source evidence only"
+    },
+    {
+      "file": "src/components/centropy/thread/MandateScope.tsx",
+      "route": "works/:ref/mandate-scope",
+      "method": "POST",
+      "line": 47,
       "binding": "Canonical API import and finite TypeScript expression; source evidence only"
     },
     {
@@ -1191,6 +1205,7 @@
       "src/components/centropy/thread/DealDownloads.tsx",
       "src/components/centropy/thread/ExecutionObject.tsx",
       "src/components/centropy/thread/MandateProgress.tsx",
+      "src/components/centropy/thread/MandateScope.tsx",
       "src/components/centropy/thread/ObjectiveControl.tsx",
       "src/components/centropy/thread/OutcomePacks.tsx",
       "src/components/centropy/thread/PendingEffects.tsx",
@@ -1291,7 +1306,7 @@
       },
       {
         "file": "src/lib/centropy/browser-route-decisions.generated.json",
-        "sha256": "dc565749af220e09c5f59e5e8af3fb7c095c9aad36ab2a8346597a10223be3f3"
+        "sha256": "979dace3762683df3921bd3c56a15d4fd018946952407ed719b80ea1df0a5f01"
       },
       {
         "file": "src/lib/centropy/capability-manifest.ts",
@@ -1303,7 +1318,7 @@
       },
       {
         "file": "src/lib/centropy/capability-manifest.generated.json",
-        "sha256": "f3da6cca2941ed2be17e0ef27121d40b1b5d8f11428068e3bfa835214d3749e5"
+        "sha256": "73f2a990c461368569d7c2fce139ffd0321dc6cf5de2224ff1435b9af0be8122"
       },
       {
         "file": "src/lib/centropy/capability-projection-tags.generated.ts",
@@ -1335,7 +1350,7 @@
       },
       {
         "file": "src/components/centropy/shell/CentropyWorkspace.tsx",
-        "sha256": "846a2d973cfd528227d4cd441f02f9b2ff83596f2ed2a9d2158fd5eeeeeb772d"
+        "sha256": "736e7ff9d0f50b81e517641d35582da6f611bd29fccabd4e65694b78bfdf1eb6"
       },
       {
         "file": "finnor-os/packages/shared-types/src/workspace-questions.ts",
@@ -1375,7 +1390,7 @@
       },
       {
         "file": "finnor-os/packages/shared-types/src/mission-ports.ts",
-        "sha256": "2d2adb6419f5697ee5615c8f70b5aa869c592fc61e767e9e57d5245a02354f76"
+        "sha256": "fb10bb6b5734645286b39db927a2215342adc8f92f1d11696bbda70088f0e784"
       },
       {
         "file": "finnor-os/packages/shared-types/src/meter-comparison.ts",
@@ -1683,7 +1698,7 @@
       },
       {
         "file": "src/lib/centropy/openapi-types.ts",
-        "sha256": "bd9c9ead3610f4733d32d8f0cbbef91ebac176b5e50abddd8125eb42b999ff64"
+        "sha256": "cf01a7fd6e2b4ffc026756af61dd98f5427804daf474b7b0cb1a476bf4191cef"
       },
       {
         "file": "src/components/centropy/controls/OwnerResult.tsx",
@@ -1895,7 +1910,7 @@
       },
       {
         "file": "src/lib/jarvis/openapi-types.ts",
-        "sha256": "bd9c9ead3610f4733d32d8f0cbbef91ebac176b5e50abddd8125eb42b999ff64"
+        "sha256": "cf01a7fd6e2b4ffc026756af61dd98f5427804daf474b7b0cb1a476bf4191cef"
       },
       {
         "file": "src/components/centropy/canvas/ProgramSynthesisPanel.tsx",
@@ -2191,11 +2206,15 @@
       },
       {
         "file": "src/components/centropy/thread/ObjectiveControl.tsx",
-        "sha256": "350e115ba7e20ef3ffdf286fc9318f1a202af35b1a06295ab027af0bf3d41f32"
+        "sha256": "9961ff4547fede3ba3469828f38e38afb93fb62344715a6ea43c3f24fd2a5569"
       },
       {
         "file": "src/components/centropy/thread/MandateProgress.tsx",
-        "sha256": "73376b5164a3187548f992d95de22eca06e46cf8fad6b365978ae1ad371c6c60"
+        "sha256": "0147eba3c86a913b69b54fffdf860f541daade26ac5710991cea213ad3462749"
+      },
+      {
+        "file": "src/components/centropy/thread/MandateScope.tsx",
+        "sha256": "cdacbea9fe4f5a68f93bdf506dad2a71ab7b5efd9826284d31aeabec3ce07726"
       },
       {
         "file": "src/components/centropy/thread/PublicResearchSetup.tsx",
@@ -9475,7 +9494,7 @@
           "file": "src/components/centropy/thread/ObjectiveControl.tsx",
           "route": "workforce/profiles",
           "method": "GET",
-          "line": 148,
+          "line": 149,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         },
         {
@@ -9874,6 +9893,74 @@
       "verificationPath": {
         "class": "canonical_read",
         "backendSource": "finnor-os/apps/api/app/api/works/[id]/execution/route.ts"
+      },
+      "presentation": {
+        "targets": [
+          "THREAD",
+          "CANVAS"
+        ],
+        "familyRendererSources": [
+          "src/components/centropy/world/WorldWorkRecord.tsx",
+          "src/components/centropy/canvas/CanvasDocument.tsx"
+        ],
+        "directRuntimeExecutionProvenByThisReport": false
+      },
+      "testEvidenceState": "SOURCE_REFERENCES_ONLY; executed proofs are indexed separately",
+      "compatibilityReason": null,
+      "externalConfiguration": null
+    },
+    {
+      "capabilityId": "http.get.works.$id.mandate-scope",
+      "family": "work",
+      "owner": "@finnor/db",
+      "transport": "http",
+      "method": "GET",
+      "routePattern": "works/:id/mandate-scope",
+      "routeDepth": 3,
+      "classification": "READ",
+      "kind": "read",
+      "userProduct": true,
+      "agentProduct": false,
+      "modelCallable": false,
+      "humanOnly": false,
+      "adminOnly": false,
+      "systemOnly": false,
+      "requiredContext": [
+        "path_reference"
+      ],
+      "authorityClass": "query",
+      "effectClass": null,
+      "verificationClass": "canonical_read",
+      "presentationTargets": [
+        "THREAD",
+        "CANVAS"
+      ],
+      "invalidationTags": [],
+      "timeoutClass": "READ",
+      "tests": [],
+      "source": "finnor-os/apps/api/app/api/works/[id]/mandate-scope/route.ts",
+      "disposition": "ACTIVE_DIRECT_FRONTEND_PATH",
+      "actualRouteOrTool": "GET /api/works/:id/mandate-scope",
+      "frontendSourceBindings": [
+        {
+          "file": "src/components/centropy/thread/MandateScope.tsx",
+          "route": "works/:ref/mandate-scope",
+          "method": "GET",
+          "line": 27,
+          "binding": "Canonical API import and finite TypeScript expression; source evidence only"
+        }
+      ],
+      "humanForms": [],
+      "humanRoute": null,
+      "agentPath": null,
+      "authorityPath": {
+        "class": "query",
+        "backendSource": "finnor-os/apps/api/app/api/works/[id]/mandate-scope/route.ts",
+        "frontendNeverAuthorizes": true
+      },
+      "verificationPath": {
+        "class": "canonical_read",
+        "backendSource": "finnor-os/apps/api/app/api/works/[id]/mandate-scope/route.ts"
       },
       "presentation": {
         "targets": [
@@ -49330,7 +49417,7 @@
           "file": "src/components/centropy/thread/ObjectiveControl.tsx",
           "route": "workforce/profiles",
           "method": "POST",
-          "line": 155,
+          "line": 156,
           "binding": "Canonical API import and finite TypeScript expression; source evidence only"
         },
         {
@@ -49572,6 +49659,78 @@
       "verificationPath": {
         "class": "canonical_reread",
         "backendSource": "finnor-os/apps/api/app/api/works/[id]/handoff/route.ts"
+      },
+      "presentation": {
+        "targets": [
+          "THREAD",
+          "CANVAS"
+        ],
+        "familyRendererSources": [
+          "src/components/centropy/world/WorldWorkRecord.tsx",
+          "src/components/centropy/canvas/CanvasDocument.tsx"
+        ],
+        "directRuntimeExecutionProvenByThisReport": false
+      },
+      "testEvidenceState": "SOURCE_REFERENCES_ONLY; executed proofs are indexed separately",
+      "compatibilityReason": null,
+      "externalConfiguration": null
+    },
+    {
+      "capabilityId": "http.post.works.$id.mandate-scope",
+      "family": "work",
+      "owner": "@finnor/db",
+      "transport": "http",
+      "method": "POST",
+      "routePattern": "works/:id/mandate-scope",
+      "routeDepth": 3,
+      "classification": "MUTATION",
+      "kind": "mutation",
+      "userProduct": true,
+      "agentProduct": false,
+      "modelCallable": false,
+      "humanOnly": false,
+      "adminOnly": false,
+      "systemOnly": false,
+      "requiredContext": [
+        "path_reference"
+      ],
+      "authorityClass": "backend_policy",
+      "effectClass": "domain_mutation",
+      "verificationClass": "canonical_reread",
+      "presentationTargets": [
+        "THREAD",
+        "CANVAS"
+      ],
+      "invalidationTags": [
+        "work",
+        "objective",
+        "company-brain"
+      ],
+      "timeoutClass": "WRITE",
+      "tests": [],
+      "source": "finnor-os/apps/api/app/api/works/[id]/mandate-scope/route.ts",
+      "disposition": "ACTIVE_DIRECT_FRONTEND_PATH",
+      "actualRouteOrTool": "POST /api/works/:id/mandate-scope",
+      "frontendSourceBindings": [
+        {
+          "file": "src/components/centropy/thread/MandateScope.tsx",
+          "route": "works/:ref/mandate-scope",
+          "method": "POST",
+          "line": 47,
+          "binding": "Canonical API import and finite TypeScript expression; source evidence only"
+        }
+      ],
+      "humanForms": [],
+      "humanRoute": null,
+      "agentPath": null,
+      "authorityPath": {
+        "class": "backend_policy",
+        "backendSource": "finnor-os/apps/api/app/api/works/[id]/mandate-scope/route.ts",
+        "frontendNeverAuthorizes": true
+      },
+      "verificationPath": {
+        "class": "canonical_reread",
+        "backendSource": "finnor-os/apps/api/app/api/works/[id]/mandate-scope/route.ts"
       },
       "presentation": {
         "targets": [

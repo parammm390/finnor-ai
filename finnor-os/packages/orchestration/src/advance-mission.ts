@@ -21,7 +21,7 @@ import { revisePolicy, restriction } from "./mission-policy";
 import { currentExchange, exchangeReview } from "./reciprocal-delivery";
 import { checkMeter, meterProposal } from "./strategy-meter";
 import { challengeCount, productionProposal } from "./strategy-production";
-import { availableHeadroom, chooseEvidenceRequest, chooseInvestigation, investigatePricing, challengeStrategies, proposeStrategies, proposeFromRead } from "./mandate-strategy";
+import { availableHeadroom, chooseEvidenceRequest, chooseInvestigation, investigatePricing, challengeStrategies, isFrozenProposal, proposeStrategies, proposeFromRead } from "./mandate-strategy";
 import { economicSuccessCondition, objectiveConditionHash, parseObjectiveSuccessCondition } from "./objective-success";
 
 type Wake = (db: Db, loop: MissionLoop, runAt: Date, correlationId?: string) => Promise<boolean>;
@@ -247,6 +247,7 @@ export async function advanceMission(ctx: TenantContext, claimed: MissionLoop, s
       const meter = inspect.statements && meterProposal(inspect.statements, availableHeadroom(r.mandate));
       if (meter) r.proposals.push(meter);
       if (r.capacity) r.proposals.push(...capacityAlternatives(r.capacity));
+      r.proposals = r.proposals.filter(p => !isFrozenProposal(p, r.policy));
       const decision=await investigateOperatingCostsTx(client, r, studies, profile, "propose", false);
       if (funded && readable && inspect.books?.length)
         await proposeJobInquiry(client,r,inspect.books,decision==="unallocated");

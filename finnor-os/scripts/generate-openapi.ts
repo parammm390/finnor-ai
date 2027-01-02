@@ -16,6 +16,7 @@ import {createHash} from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { z } from "zod";
 import { workbookRecalculationReplySchema } from "../packages/shared-types/src/workbook-recalculation";
+import { ReviseReportingPerimeter } from "../packages/shared-types/src/mission-ports";
 import { EconomicReadReplySchema, RevenueReadRequestSchema, QuoteReadRequestSchema } from "@finnor/shared-types/src/economic-reads";
 import {
   SubmitInstructionSchema,
@@ -551,6 +552,20 @@ const paths = {
   ], responses: { "200": { description: "Authorized Work, current review or non-executable financial evidence from a completed read-only Work." },
     "400": { description: "Invalid question" }, "404": { description: "Review unavailable" } } } },
   "/api/works/{id}/execution": { get: { security: secured, parameters: [documentIdParameter], responses: { "200": { description: "Exact Work execution projection" } } } },
+  "/api/works/{id}/mandate-scope": {
+    get: { security: secured, parameters: [documentIdParameter], responses: {
+      "200": { description: "Authorized companies and current mandate reporting perimeter" },
+      "404": { description: "Mandate unavailable to the current owner" },
+    } },
+    post: { security: secured, parameters: [documentIdParameter], requestBody: { required: true, ...json(ReviseReportingPerimeter) },
+      responses: {
+        "200": { description: "Versioned reporting perimeter saved without granting authority" },
+        "400": { description: "Invalid company selection" },
+        "404": { description: "Mandate or selected companies not available" },
+        "409": { description: "Mandate no longer editable at the supplied revision" },
+      },
+    },
+  },
   "/api/works/{id}/replay": { get: { security: secured, parameters: [documentIdParameter], responses: { "200": { description: "Exact Work causal replay" } } } },
   "/api/works/{id}/objective": {
     get: { security: secured, parameters: [documentIdParameter], responses: { "200": { description: "Exact Work objective state" } } },

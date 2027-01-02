@@ -102,10 +102,11 @@ export function ObjectiveControl({ workId, source, compact = false, visibleReaso
   const { detail: reason, canReviewVerifier } = objectiveBlockForDisplay(objective.reason, work.objectiveSteps)
   return <section className="ct-objective" aria-label="Durable Objective controls">
     <div className="ct-objective__top"><span>Objective</span><strong>{objective.state.replaceAll("_", " ")}</strong></div>
-    {!compact ? <p>{objective.objective}</p> : null}
+    {!compact && !work.mandateProgress ? <p>{objective.objective}</p> : null}
     {work.mandateProgress && (expired
       ? <p role="status">Evidence needs a current check. <button type="button" onClick={onChanged}>Refresh decision</button></p>
       : <MandateProgress value={work.mandateProgress} compact={compact}
+          onScopeChanged={onChanged}
           advice={quoteExpired || terminal || workTerminal || blocked ? undefined : advice} />)}
     {reason ? <small className={reason === visibleReason ? "ct-objective__mobile-reason" : undefined}>{reason}</small> : null}
     {workStatus === "blocked" && objective.state === "blocked" && work.read?.complete === true &&

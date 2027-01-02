@@ -140,7 +140,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/enterprise-applications/source-manifest.generated.ts",
-      "sha256": "288af94d547df2501ce390b05bc123103138b72d72de33ec59a0cf092b6be25b"
+      "sha256": "d0e18443ccc3183c668f452d1f527462d2680fdb0193519aaf03ae610e38228d"
     },
     {
       "path": "finnor-os/packages/authority/src/index.ts",
@@ -356,7 +356,7 @@ export default {
     },
     {
       "path": "src/lib/centropy/capability-manifest.generated.json",
-      "sha256": "f3da6cca2941ed2be17e0ef27121d40b1b5d8f11428068e3bfa835214d3749e5"
+      "sha256": "73f2a990c461368569d7c2fce139ffd0321dc6cf5de2224ff1435b9af0be8122"
     },
     {
       "path": "finnor-os/scripts/x3/stamp-source.mts",

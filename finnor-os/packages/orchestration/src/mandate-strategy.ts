@@ -100,12 +100,21 @@ const unpriced = "No costed eligible cohort";
 const proofOnly = (x: string) => [...Object.values(proofDuties), "independent finance assessment",
   "prospective field ledger registration", "registered reporting entity and eligible population"].includes(x);
 
+export function isFrozenProposal(p: StrategyProposal, policy?: MissionPolicyState) {
+  const frozen = policy?.frozen;
+  if (!frozen?.length) return false;
+  return frozen.includes(activityFor(p.lever, p.activity)) ||
+    (Boolean(p.meter) && frozen.includes("capacity")) ||
+    (p.key.startsWith("contrast/") && frozen.includes("other")) ||
+    (p.key.startsWith("volume/") && (frozen.includes("pricing") || frozen.includes("capacity")));
+}
+
 /** Bounded subset search. Conservatively hold back every dated obligation
  * before using any cash. No netting against possible future receipts. */
 export function challengeStrategies(m: AcceptedMandate, proposals: StrategyProposal[], gap: string | null, unknowns: string[], policy?: MissionPolicyState, now = new Date(), cut?: EvidenceCut) {
   const headroom = availableHeadroom(m);
   const b = m.basis;
-  const checked = proposals.map(p => {
+  const checked = proposals.filter(p => !isFrozenProposal(p, policy)).map(p => {
     const objections: string[] = [];
     const service = serviceObjection(p, cut);
     if (service) objections.push(service);

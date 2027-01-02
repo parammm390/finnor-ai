@@ -991,4 +991,15 @@ button.ct-canvas-row:hover svg { color: var(--ct-accent); }
 .ct-mandate dl { display: grid; grid-template-columns: minmax(7em, 1fr) minmax(0, 1.3fr); gap: 4px 12px; }
 .ct-mandate dt, .ct-mandate p { color: var(--ct-muted); }
 .ct-mandate dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.ct-mandate-card { border: 1px solid var(--ct-line); border-radius: 12px; padding: 16px; margin: 12px 0; font-size: 13px; }
+.ct-mandate-card h2, .ct-mandate-card h3, .ct-mandate-card h4 { color: var(--ct-text); line-height: 1.25; font-weight: 650; margin: 0 0 8px; }
+.ct-mandate-card h3 { font-size: 16px; }
+.ct-mandate-target h2 { font-size: clamp(18px, 3vw, 28px); font-variant-numeric: tabular-nums; }
+.ct-mandate-target ul { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; padding: 0; margin: 8px 0 0; }
+.ct-mandate-target li { padding: 3px 8px; border: 1px solid var(--ct-line); border-radius: 20px; }
+.ct-mandate-card dl { margin: 10px 0 16px; }
+.ct-mandate-card fieldset { min-width: 0; margin: 8px 0; padding: 8px; border: 1px solid var(--ct-line); border-radius: 8px; }
+.ct-mandate-scope__company { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 8px; padding: 5px 0; }
+.ct-mandate-scope__company :is(select, input) { width: 100%; padding: 6px; border: 1px solid var(--ct-line); border-radius: 6px; background: var(--ct-panel); color: var(--ct-text); }
+.ct-mandate-card a { color: var(--ct-accent); text-decoration: underline; }
 .ct-mandate pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }

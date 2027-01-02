@@ -5835,6 +5835,30 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       if (future) expect(next.method.content).not.toContain(version.versionId);
     }
   }, 120_000);
+  it("saves a versioned company perimeter without creating a chat input or counting profit", async () => {
+    const { workId } = (await http.request("actions", { instruction: portfolioSentence,
+      channel: "text", idempotencyKey: randomUUID(), activeContext: context(fund) })).body;
+    const path = "works/" + workId + "/mandate-scope";
+    expect((await http.read(path, "other")).status).toBe(404);
+    const { status, body } = await http.read(path);
+    expect(status, JSON.stringify(body)).toBe(200);
+    expect(body.scope).toBeNull();
+    expect(body.companies).toEqual(expect.arrayContaining([expect.objectContaining({ id: companyId })]));
+    const selection = { includedEntityIds: [companyId], excludedEntityIds: [], consolidationBasis: "Standalone",
+      expectedRevision: body.revision };
+    expect((await http.request(path, { ...selection, excludedEntityIds: [companyId] })).status).toBe(400);
+    expect((await http.request(path, { ...selection, includedEntityIds: [randomUUID()] })).status).toBe(404);
+    expect((await http.request(path, selection, "other")).status).toBe(404);
+    const saved = await http.request(path, selection);
+    expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+    expect(saved.body.revision).toBe(body.revision + 1);
+    expect((await http.request(path, selection)).status).toBe(409);
+    const rows = await missionRows(workId);
+    expect(rows.at(-1)).toMatchObject({ reporting_perimeter: saved.body.scope,
+      mandate: { workInputId: rows[0].mandate.workInputId }, measures: { netProfit: null }, selected: [] });
+    expect((await http.read(path)).body.scope).toEqual(saved.body.scope);
+  });
+
   it("finds recurring repairs in a scoped register during an ordinary fund review and retracts stale options", async () => {
     const { createEvidenceSource, appendEvidenceVersion } = await import("../../packages/memory/src/evidence");
     const source = await createEvidenceSource(tenantId, { sourceKey: randomUUID(), sourceType: "export", title: "May exceptions" });
@@ -6047,9 +6071,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     expect(last.policy).toMatchObject({ instruction, epoch: 2, frozen: ["acquisitions"] });
     expect(last.mandate.basis).toMatchObject(basis);
     expect(last.selected).toEqual(["record/rates"]);
-    expect(last.proposals.find((p: {key:string}) => p.key === "record/structure").objections).toContain("Frozen by the current owner");
-    expect(last.proposals.filter((p: {objections:string[]}) => p.objections.includes("Frozen by the current owner")))
-      .toEqual([expect.objectContaining({ key: "record/structure" })]);
+    expect(last.proposals.some((p: {key:string}) => p.key === "record/structure")).toBe(false);
     expect(last.proposals.find((p: {key:string}) => p.key === "hypothesis/price"))
       .toMatchObject({ activity: "pricing", projectedNet: null, objections: expect.arrayContaining(["No costed eligible cohort"]) });
     expect(last.uncovered).toBe("988000000000");

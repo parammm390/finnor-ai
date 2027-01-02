@@ -3,6 +3,7 @@ import { economicIntent, resolvePeriod, fixed, decimal } from "../../packages/or
 import { requestedDeadline } from "../../packages/orchestration/src/delegated-work";
 import { chooseInvestigation, challengeStrategies, proposeFromRead, proposeStrategies } from "../../packages/orchestration/src/mandate-strategy";
 import { LedgerRef, type AcceptedMandate, type MissionRecords } from "../../packages/shared-types/src/mandate-v1";
+import { revisePolicy } from "../../packages/orchestration/src/mission-policy";
 
 it("keeps a separate cash floor and outstanding commitments when only a receipt test is waived", async () => {
   const { economicRequirements, proofDuties } = await import("../../packages/orchestration/src/mandate-intake");
@@ -251,10 +252,11 @@ describe("selective mandate restrictions", () => {
   const records = { opportunities: [{ key: "pricing", lever: "Pricing", exposure: "renewals",
     contribution: "12500000000", cost: "500000000", cashRequired: "500000000", evidence: "development quote" }] } as MissionRecords;
   const intent = economicIntent("Increase incremental net profit by $1T over the next twelve months. Protect liquidity, current obligations and reserved decisions. Show verified cash separately. Bring me only decisions that require my authority.")!;
-  function challenge(reservedDecisions?: string[]) {
+  function challenge(reservedDecisions?: string[], freezePricing = false) {
     const basis = { availableCash: "5000000000", liquidityFloor: "1000000000", fundingCap: "2000000000",
       approvalLimit: "2000000000", commitments: [{ amount: "100000000" }], reservedDecisions };
-    return challengeStrategies({ basis } as AcceptedMandate, proposeStrategies(records, null), intent.target, ["independent finance assessment"]);
+    return challengeStrategies({ basis } as AcceptedMandate, proposeStrategies(records, null), intent.target, ["independent finance assessment"],
+      freezePricing ? revisePolicy(undefined, "40000000-0000-4000-8000-000000000050", "Keep prices fixed.", true) : undefined);
   }
   it("investigates a fully projected target until the verified gap closes", () => {
     const { selected, proposals } = challenge([]);
@@ -273,6 +275,12 @@ describe("selective mandate restrictions", () => {
   });
   it("keeps pricing protected when the decision is reserved, missing or ambiguous", () => {
     for (const reserved of [["Pricing"], undefined, ["other restrictions apply"]]) expect(challenge(reserved).selected).toEqual([]);
+  });
+  it("removes frozen pricing from the options rather than leaving it in the comparison", () => {
+    const result = challenge([], true);
+    expect(result).toMatchObject({ selected: [], uncovered: intent.target });
+    expect(result.proposals.some(p => p.activity === "pricing")).toBe(false);
+    expect(result.proposals.some(p => p.activity === "procurement")).toBe(true);
   });
 });
 

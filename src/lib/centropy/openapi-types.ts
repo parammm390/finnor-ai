@@ -1,4 +1,4 @@
-// Generated from finnor-os/openapi.json, SHA-256 5385308fcd902396b8bc7ca16c39b46b620d9515fd7813f9902273423ea3c64f.
+// Generated from finnor-os/openapi.json, SHA-256 91ded5aefd6bcb5701a24cb5a04b98899beefa69fcd57c6ba08aa7482eefceec.
 export interface paths {
     "/api/interventions/assess-pywhy": {
         parameters: {
@@ -4886,6 +4886,97 @@ export interface paths {
         };
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/works/{id}/mandate-scope": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Authorized companies and current mandate reporting perimeter */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Mandate unavailable to the current owner */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": {
+                        includedEntityIds: string[];
+                        excludedEntityIds: string[];
+                        consolidationBasis?: string;
+                        expectedRevision?: number;
+                    };
+                };
+            };
+            responses: {
+                /** @description Versioned reporting perimeter saved without granting authority */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Invalid company selection */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Mandate or selected companies not available */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Mandate no longer editable at the supplied revision */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
