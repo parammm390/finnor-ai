@@ -2,17 +2,21 @@ import fc from "fast-check";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ComputeCapacityUnavailableError } from "@finnor/db";
 import { interpretOperationalQuery } from "../../orchestration/src/fast-read-lane";
+import { classifyInstructionRoute } from "../../orchestration/src/instruction-routing";
 import {
   classifyProviderOutage, LLMDeadlineExceededError, LLMProviderContextCapacityError, LLMProviderSelectionError,
   resolveProviderForRequest, type ProviderFailureIsolation,
 } from "../../tools/src/llm";
+import { parseDealTurn } from "./deal-turn";
 import { dealQuestion, parseWorkspaceDealQuestion, workspaceExamples, workspaceHelp } from "./workspace-questions";
 
 const named = [
   ["closing_readiness", "What is stopping Project Copper from closing?"],
   ["closing_readiness", "What's preventing Project Copper from closing?"],
+  ["closing_readiness", "What is preventing Project Copper from closing?"],
   ["closing_readiness", "What is holding up the close for Project Copper?"],
   ["closing_readiness", "Why hasn't Project Copper closed yet?"],
+  ["closing_readiness", "Why has not Project Copper closed yet?"],
   ["closing_readiness", "Is Project Copper ready to close?"],
   ["open_requests", "What diligence items are still missing for Project Copper?"],
   ["open_requests", "Which requests are still open on Project Copper?"],
@@ -37,6 +41,11 @@ describe("workspace deal questions", () => {
 
   it.each(named)("parses %s with an exact reference from %s", (intent, question) => {
     expect(parseWorkspaceDealQuestion(question)).toEqual({ intent, reference: "Project Copper" });
+    expect(parseDealTurn(question)).toEqual({ intent, reference: "Project Copper", formats: [] });
+    expect(interpretOperationalQuery(question, { dealId })).toEqual({ route: "planner", reason: "external_or_ambiguous" });
+    expect(classifyInstructionRoute({
+      instruction: question, fastReadDecision: { route: "fast_read", confidence: "high", request: { intent, dealId } },
+    })).toMatchObject({ route: "QUERY", reasonCodes: ["deterministic_canonical_read"] });
   });
 
   it("routes an unscoped paraphrase with the same selected deal and no model route", () => {
@@ -57,6 +66,7 @@ describe("workspace deal questions", () => {
     "does not reinterpret %j as a workspace deal question", question => {
       expect(parseWorkspaceDealQuestion(question)).toBeNull();
       expect(dealQuestion(question)).toBeNull();
+      expect(parseDealTurn(question)).toBeNull();
     },
   );
 
