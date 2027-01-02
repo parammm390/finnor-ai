@@ -31,9 +31,14 @@ ARCHIVE = (
     "AGENTS.md", "README.md", "THIRD_PARTY_NOTICES.md", "package.json", "package-lock.json",
     "next.config.mjs", "next-env.d.ts", "tsconfig.json", "postcss.config.mjs", "tailwind.config.ts",
     "eslint.config.mjs", ".eslintrc.cjs", "instrumentation.ts", "instrumentation-client.ts",
-    "sentry.client.config.ts", "sentry.server.config.ts", "sentry.edge.config.ts",
     "scope-z/prompts/qualification-families.json",
 )
+
+
+def omit_archive_path(name):
+    path = Path(name)
+    return path.name.lower() in ("credential-ledger.md", "jarvis-credentials-ledger.md") or any(
+        part in (".git", "node_modules") or part.startswith(".env") for part in path.parts)
 
 
 def sha(path):
@@ -146,8 +151,7 @@ def main():
                     with tarfile.open(fileobj=result.stdout, mode="r|") as original:
                         with tarfile.open(fileobj=zipped, mode="w|") as declared:
                             for member in original:
-                                if any(part == ".git" or part == "node_modules" or part.startswith(".env")
-                                       for part in Path(member.name).parts):
+                                if omit_archive_path(member.name):
                                     report["omittedArchivePaths"].append(member.name)
                                     continue
                                 declared.addfile(member, original.extractfile(member) if member.isfile() else None)
@@ -158,7 +162,7 @@ def main():
         report.update(sourceCommit=head, sourceTree=tree, sourceArchiveSha256=sha(archive))
         with tarfile.open(archive) as packed:
             if any(Path(member.name).is_absolute() or ".." in Path(member.name).parts or
-                   any(part == ".git" or part == "node_modules" or part.startswith(".env") for part in Path(member.name).parts)
+                   omit_archive_path(member.name)
                    for member in packed.getmembers()):
                 raise ValueError("ARCHIVE_HAS_UNDECLARED_GIT_ENV_OR_DEPENDENCIES")
             packed.extractall(target, filter="data")

@@ -1858,7 +1858,7 @@ export const domainActions = pgTable(
     /** P6 canonical linkage. Legacy planId remains a compatibility projection. */
     planRevisionId: uuid("plan_revision_id").references(() => workPlanRevisions.id),
     planNodeId: text("plan_node_id"),
-    // jarvis-v3 P3.T1 (migration 0062): the client-minted instruction id that produced
+    // (migration 0062): the client-minted instruction id that produced
     // this action, when the caller supplied one — nullable (draftKnownAction and every
     // pre-P3 row have none).
     instructionId: uuid("instruction_id"),
@@ -2965,7 +2965,7 @@ export const scanFindings = pgTable("scan_findings", {
 });
 
 // ---------------------------------------------------------------------------
-// Canonical business data platform (Phase 1, docs/jarvis-90-execution-blueprint.md §1).
+// Canonical business data platform (Phase 1, docs/history/execution-blueprint.md §1).
 // Every table below: direct tenant_id RLS (see migrations/0008), archivable, and
 // provenance columns where the entity can originate from an import. `households`
 // remains the de facto customer/account entity (renaming it is out of scope — too
@@ -3739,7 +3739,7 @@ export const activeClientReleases = pgTable("active_client_releases", {
 });
 
 // ---------------------------------------------------------------------------
-// Durable execution runtime (Phase 2, docs/jarvis-90-execution-blueprint.md §3).
+// Durable execution runtime (Phase 2, docs/history/execution-blueprint.md §3).
 // Command/step lifecycle mirrors domainActions' proven atomic
 // UPDATE...WHERE status=<expected> concurrency boundary (see runAction()/decide() in
 // packages/orchestration/src/index.ts). Step execution is driven through the existing
@@ -4293,7 +4293,7 @@ export const deadLetters = pgTable(
 );
 
 // ---------------------------------------------------------------------------
-// Voice OS (Phase 5, docs/jarvis-90-execution-blueprint.md §5). Replaces
+// Voice OS (Phase 5, docs/history/execution-blueprint.md §5). Replaces
 // webhooks/vapi/route.ts's hardcoded owner identity and its "confirm the newest
 // pending domain_actions tenant-wide" heuristic with real caller resolution and a
 // confirmation bound to the specific action a session's own instruction drafted.
@@ -4789,7 +4789,7 @@ export const intakeIdempotency = pgTable(
   (t) => [unique("intake_idempotency_tenant_key_idx").on(t.tenantId, t.idempotencyKey), index("intake_idempotency_tenant_idx").on(t.tenantId)],
 );
 
-// jarvis-v3 P3.T1 (migration 0062): the instruction lifecycle trace (plan v3 §7.1).
+// (migration 0062): the instruction lifecycle trace (plan v3 §7.1).
 // `id` is the CLIENT-minted instructionId (kernel/instruction.ts mints it and sends it
 // in POST /api/actions) — no defaultRandom(), the row is created the moment
 // handleInstruction first sees one, before the first instruction_events row.

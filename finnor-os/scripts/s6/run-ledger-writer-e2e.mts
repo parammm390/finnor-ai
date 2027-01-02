@@ -7,7 +7,7 @@ import {dirname,join,resolve} from 'node:path';
 import {spawn,type ChildProcess} from 'node:child_process';
 import {createRequire} from 'node:module';
 
-const output=resolve(process.env.FINNOR_S6_WRITER_EVIDENCE_DIR??'../scope-6/scope-evidence/ledger-writer-'+Date.now());
+const output=resolve(process.env.FINNOR_S6_WRITER_EVIDENCE_DIR??'../verification/governed-execution/scope-evidence/ledger-writer-'+Date.now());
 await mkdir(dirname(output),{recursive:true});await mkdir(output);
 const root=await realpath(await mkdtemp(join(tmpdir(),'finnor-s6-writer-')));
 const canonical=(value:any):string=>value===null||typeof value!=='object'?JSON.stringify(value):Array.isArray(value)?'['+value.map(canonical).join(',')+']':'{'+Object.keys(value).sort((a,b)=>a.localeCompare(b)).map(key=>JSON.stringify(key)+':'+canonical(value[key])).join(',')+'}';

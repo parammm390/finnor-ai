@@ -74,7 +74,7 @@ test("entry point and acceptance references must resolve to real files, jobs and
 test("unowned apps, workflow jobs, image references and deploy targets are rejected", t => {
   const { root, replace } = fixture(t)
   appendFileSync(join(root, source), "  orphan:\n    steps:\n      - run: npm --workspace=@finnor/other run dev\n      - run: docker build --file finnor-os/Dockerfile.other .\n")
-  replace(".github/workflows/production-release.yml", "deploy-production.mjs frontend", "deploy-production.mjs other")
+  replace(".github/workflows/production-release.yml", "node scripts/release/ec2-worker-credential.mjs", "node scripts/release/deploy-production.mjs other")
   const app = join(root, "finnor-os/apps/other")
   mkdirSync(app)
   writeFileSync(join(app, "package.json"), '{"name":"@finnor/other"}')
@@ -84,7 +84,7 @@ test("unowned apps, workflow jobs, image references and deploy targets are rejec
     "Unowned workflow job: " + source + "#orphan",
     source + ": unowned workspace @finnor/other",
     source + ": unowned or missing image target finnor-os/Dockerfile.other",
-    ".github/workflows/production-release.yml#release: unowned production deploy target other",
+    ".github/workflows/production-release.yml#ec2-deploy: unowned production deploy target other",
   ]) assert.ok(errors.includes(message), errors.join("\n"))
 })
 
@@ -145,7 +145,7 @@ test("a reviewed exception cannot silently cover a different provider", t => {
 
 test("historical proof cannot be promoted to current guidance or silently rewritten", t => {
   const { root, registry } = fixture(t)
-  const receipt = "finnor-os/docs/jarvis-95-certification.md"
+  const receipt = "finnor-os/docs/history/certification.md"
   const historical = registry.contracts.find(value => value.id === "historical-proof")
   historical.status = "canonical"
   assert.ok(verifySystemContracts(root, registry).includes("historical-proof: historical proof must be marked historical: " + receipt))

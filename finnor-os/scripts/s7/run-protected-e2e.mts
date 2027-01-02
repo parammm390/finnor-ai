@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os';
 import {join,resolve,dirname} from 'node:path';
 import {createRequire} from 'node:module';
 import {spawn,type ChildProcess} from 'node:child_process';
-const out=resolve(process.env.FINNOR_S7_EVIDENCE_DIR??'../scope-7/scope-evidence/protected-'+Date.now());await mkdir(out,{recursive:true});
+const out=resolve(process.env.FINNOR_S7_EVIDENCE_DIR??'../verification/economic-attribution/scope-evidence/protected-'+Date.now());await mkdir(out,{recursive:true});
 const root=await realpath(await mkdtemp(join(tmpdir(),'finnor-s7-ledger-')));
 const encode=(v:any):string=>v===null||typeof v!=='object'?JSON.stringify(v):Array.isArray(v)?'['+v.map(encode).join(',')+']':'{'+Object.keys(v).sort((a,b)=>a.localeCompare(b)).map(k=>JSON.stringify(k)+':'+encode(v[k])).join(',')+'}';
 const hash=(v:unknown)=>createHash('sha256').update(encode(v)).digest('hex');

@@ -13,16 +13,15 @@ const source = { frontend: "public-web-release", api: "origin-api", worker: "wor
 export function deliveryPrerequisites(target, jobs, configuration) {
   const failure = (stage, component, expected, observed) => ({ stage, component, expected, observed: observed ?? null })
   const legacy = /^true$/i.test(configuration.legacyEnabled)
-  if (legacy && configuration.ec2Configured) return failure("configuration", "target", "exclusive target", "both")
+  if (legacy) return failure("configuration", "target", "ec2", "legacy enabled")
   if (jobs.target !== "success") return failure("configuration", "target selection", "success", jobs.target)
-  if (target !== (legacy ? "legacy" : configuration.ec2Configured ? "ec2" : null)) {
+  if (target !== "ec2" || !configuration.ec2Configured) {
     return failure("configuration", "selected target", "configured exclusive target", target)
   }
   for (const [stage, component, expected, observed] of [
-    ["configuration", "unselected deploy", "skipped", target === "ec2" ? jobs.legacy : jobs.activation],
     ["certification", "source certification", "success", jobs.certification],
-    ["staging", "EC2 stage", target === "ec2" ? "success" : "skipped", jobs.stage],
-    ["activation", target, "success", target === "ec2" ? jobs.activation : jobs.legacy],
+    ["staging", "EC2 stage", "success", jobs.stage],
+    ["activation", "ec2", "success", jobs.activation],
   ]) if (expected !== observed) return failure(stage, component, expected, observed)
   return null
 }
@@ -158,8 +157,8 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
     const target = env.RELEASE_TARGET
     const configuration = { legacyEnabled: env.LEGACY_ENABLED, ec2Configured: env.EC2_CONFIGURED === "true" }
     const jobs = { target: env.TARGET_RESULT, certification: env.CERTIFICATION_RESULT,
-      legacy: env.DEPLOY_RESULT, stage: env.EC2_STAGE_RESULT, activation: env.EC2_DEPLOY_RESULT }
-    const evidence = fromOutput(target === "ec2" ? env.EC2_DELIVERY_READBACK : env.LEGACY_DELIVERY_READBACK)
+      stage: env.EC2_STAGE_RESULT, activation: env.EC2_DEPLOY_RESULT }
+    const evidence = fromOutput(env.EC2_DELIVERY_READBACK)
     const commitSha = env.GITHUB_SHA
     const observations = shaPattern.test(commitSha) && !deliveryPrerequisites(target, jobs, configuration)
       ? await collectDeliveryObservations({ contract, commitSha, instance: env.EC2_INSTANCE, runtime: evidence?.runtime }) : {}

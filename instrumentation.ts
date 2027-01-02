@@ -1,15 +1,15 @@
-// A2.T3: Next.js instrumentation hook — the currently-recommended way to load
-// sentry.server.config.ts/sentry.edge.config.ts (see @sentry/nextjs's own deprecation
-// warning against the old auto-injected pattern this replaces).
-import * as Sentry from "@sentry/nextjs";
+import * as Sentry from "@sentry/nextjs"
 
-export async function register() {
-  if (process.env.NEXT_RUNTIME === "nodejs") {
-    await import("./sentry.server.config");
-  }
-  if (process.env.NEXT_RUNTIME === "edge") {
-    await import("./sentry.edge.config");
-  }
+export function register() {
+  const dsn = process.env.SENTRY_DSN
+  if (!dsn) return
+
+  Sentry.init({
+    dsn,
+    environment: process.env.FINNOR_ENVIRONMENT || process.env.VERCEL_ENV || process.env.NODE_ENV,
+    release: process.env.FINNOR_COMMIT_SHA || process.env.NEXT_PUBLIC_FINNOR_COMMIT_SHA || process.env.VERCEL_GIT_COMMIT_SHA,
+    tracesSampleRate: 0.1,
+  })
 }
 
-export const onRequestError = Sentry.captureRequestError;
+export const onRequestError = Sentry.captureRequestError

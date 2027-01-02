@@ -118,6 +118,10 @@ async function main() {
   const nativeDb = await createNativeOwnerDatabase();
   const cases: CaseRecord[] = [];
   const startedAt = new Date().toISOString();
+  // PostgreSQL enforces registration before the start of the reporting period.
+  // Use the next full UTC year so the fixture stays prospective across rollovers.
+  const periodYear = new Date(startedAt).getUTCFullYear() + 1;
+  const periodDate = (monthDay: string) => `${periodYear}-${monthDay}T00:00:00Z`;
 
   try {
     const tenantId = randomUUID();
@@ -161,21 +165,21 @@ async function main() {
       schema: 'finnor.field-test-mandate.v1',
       version: 's7-field-test-net-profit-v1',
       semanticOwner: 'S7',
-      key: 'field-test-2027-alpha',
-      episodeId: 'episode-field-test-2027',
+      key: `field-test-${periodYear}-alpha`,
+      episodeId: `episode-field-test-${periodYear}`,
       reportingEntityId,
       reportingEntityRef: makeRef('BUSINESS_OWNER', reportingEntityId, 'entity-alpha'),
       accountingBasis: 'US_GAAP_REALIZED_NET_PROFIT',
       currency: 'USD',
       annualRevenueBaseline: '2000000000',
       targetAdditionalNetProfit: '200000000',
-      periodStartAt: '2027-01-01T00:00:00Z',
-      periodEndAt: '2028-01-01T00:00:00Z',
+      periodStartAt: periodDate('01-01'),
+      periodEndAt: `${periodYear + 1}-01-01T00:00:00Z`,
       horizonMonths: 12,
-      registeredAt: '2026-12-15T00:00:00Z',
-      rightsGrantRef: makeRef('BUSINESS_OWNER', 'rights-alpha-2027', 'rights'),
+      registeredAt: startedAt,
+      rightsGrantRef: makeRef('BUSINESS_OWNER', `rights-alpha-${periodYear}`, 'rights'),
       comparatorProtocolRef: makeRef('S2', 'comparator-protocol-alpha', 'comparator'),
-      eligiblePopulationRef: makeRef('BUSINESS_OWNER', 'pop-alpha-2027', 'population'),
+      eligiblePopulationRef: makeRef('BUSINESS_OWNER', `pop-alpha-${periodYear}`, 'population'),
       counterfactualMethod: 'DESIGN_BASED_CLUSTER_CONTROL',
       independentFinanceReviewerRef: makeRef('EXTERNAL_FINANCE', 'fin-rev-1', 'finance'),
       independentCausalReviewerRef: makeRef('EXTERNAL_CAUSAL', 'causal-rev-1', 'causal'),
@@ -187,13 +191,13 @@ async function main() {
     {
       const reg1 = await registerEnterpriseFieldTestMandate(ctx, {
         mandate,
-        rightsRef: 'rights-alpha-2027',
+        rightsRef: `rights-alpha-${periodYear}`,
         idempotencyKey: 'ft-mandate-1',
         mode: 'PROSPECTIVE',
       });
       const regReplay = await registerEnterpriseFieldTestMandate(ctx, {
         mandate,
-        rightsRef: 'rights-alpha-2027',
+        rightsRef: `rights-alpha-${periodYear}`,
         idempotencyKey: 'ft-mandate-1',
         mode: 'PROSPECTIVE',
       });
@@ -228,13 +232,13 @@ async function main() {
           intendedActionDigest: economicHash({ plan: 'keep-shipping' }),
           incumbentPolicyRef: makeRef('S4', 'inc-late', 'inc'),
           comparatorRuleRef: makeRef('S2', 'comp-late', 'comp'),
-          registeredAt: '2027-03-10T00:00:00Z', // AFTER changedAt!
+          registeredAt: periodDate('03-10'), // AFTER changedAt!
           witnessedByRef: makeRef('EXTERNAL_AUDIT', 'wit-late', 'wit'),
           expectedBaselineNetProfit: { lower: '10000000', upper: '10000000' },
         };
         const earlierChange: FieldTestInterventionChange = {
           interventionId: 'int-late-reg',
-          changedAt: '2027-03-01T00:00:00Z',
+          changedAt: periodDate('03-01'),
           actionChanged: true,
           changedActionSummary: 'Consolidate hub-late deliveries',
           changedActionDigest: economicHash({ plan: 'consolidate-late' }),
@@ -248,15 +252,15 @@ async function main() {
           authorizerRole: 'operating_partner',
           authorityScopeRef: makeRef('BUSINESS_OWNER', 'scope-late', 'scope'),
           authorizedActionDigest: earlierChange.changedActionDigest,
-          authorizedAt: '2027-02-28T00:00:00Z',
-          validUntil: '2027-06-01T00:00:00Z',
+          authorizedAt: periodDate('02-28'),
+          validUntil: periodDate('06-01'),
           revokedAt: null,
           signedAuthorizationRef: makeRef('EXTERNAL_AUTH', 'auth-late', 'auth'),
         };
         const lateExec: FieldTestExecutionOutcome = {
           interventionId: 'int-late-reg',
           status: 'VERIFIED_READBACK',
-          observedAt: '2027-03-15T00:00:00Z',
+          observedAt: periodDate('03-15'),
           providerKey: 'erp-late-1',
           providerReadbackRef: makeRef('EXTERNAL_ERP', 'rb-late', 'rb'),
           manualAttestationRef: null,
@@ -269,8 +273,8 @@ async function main() {
           interventionId: 'int-late-reg',
           reportingEntityId,
           currency: 'USD',
-          accrualAt: '2027-04-01T00:00:00Z',
-          periodCloseAt: '2027-04-30T00:00:00Z',
+          accrualAt: periodDate('04-01'),
+          periodCloseAt: periodDate('04-30'),
           recognitionClass: 'REALIZED_EXPENSE_REDUCTION',
           amount: { lower: '15000000', upper: '15000000' },
           costCategory: null,
@@ -313,8 +317,8 @@ async function main() {
           principalId: ownerId,
           mandate,
           mandateRef: reg1.ref,
-          reconciledAt: '2027-05-01T00:00:00Z',
-          asOf: '2027-04-30T00:00:00Z',
+          reconciledAt: periodDate('05-01'),
+          asOf: periodDate('04-30'),
           elapsedMonths: 4,
           intendedActions: [lateIntended],
           interventionChanges: [earlierChange],
@@ -324,7 +328,7 @@ async function main() {
           counterfactuals: [lateCf],
           opportunities: [],
           restatementNotices: [],
-          evidence: makeEvidence(allRefs, tenantId, { knowledgeAt: '2027-05-01T00:00:00Z' }),
+          evidence: makeEvidence(allRefs, tenantId, { knowledgeAt: periodDate('05-01') }),
           jointReconciliationRef: null,
           priorReconciliationRef: null,
           allIncrementalCostsBookedOnce: true,
@@ -362,13 +366,13 @@ async function main() {
         intendedActionDigest: economicHash({ action: 'renew-list-price' }),
         incumbentPolicyRef: makeRef('S4', 'inc-valid', 'inc-valid'),
         comparatorRuleRef: makeRef('S2', 'comp-valid', 'comp-valid'),
-        registeredAt: '2027-01-10T00:00:00Z',
+        registeredAt: periodDate('01-10'),
         witnessedByRef: makeRef('EXTERNAL_AUDIT', 'wit-valid', 'wit-valid'),
         expectedBaselineNetProfit: { lower: '0', upper: '0' },
       };
       const changeValid: FieldTestInterventionChange = {
         interventionId: 'int-valid-supplier',
-        changedAt: '2027-02-01T00:00:00Z',
+        changedAt: periodDate('02-01'),
         actionChanged: true,
         changedActionSummary: 'Renegotiate supplier credits + direct expense rebates',
         changedActionDigest: economicHash({ action: 'renegotiate-supplier-credits' }),
@@ -382,15 +386,15 @@ async function main() {
         authorizerRole: 'cfo',
         authorityScopeRef: makeRef('BUSINESS_OWNER', 'scope-cfo', 'scope-cfo'),
         authorizedActionDigest: changeValid.changedActionDigest,
-        authorizedAt: '2027-01-25T00:00:00Z',
-        validUntil: '2027-12-31T00:00:00Z',
+        authorizedAt: periodDate('01-25'),
+        validUntil: periodDate('12-31'),
         revokedAt: null,
         signedAuthorizationRef: makeRef('EXTERNAL_AUTH', 'auth-cfo-1', 'auth-cfo-1'),
       };
       const execValid: FieldTestExecutionOutcome = {
         interventionId: 'int-valid-supplier',
         status: 'VERIFIED_READBACK',
-        observedAt: '2027-02-15T00:00:00Z',
+        observedAt: periodDate('02-15'),
         providerKey: 'erp-contract-9001',
         providerReadbackRef: makeRef('EXTERNAL_ERP', 'rb-valid-1', 'rb-valid-1'),
         manualAttestationRef: null,
@@ -407,13 +411,13 @@ async function main() {
         intendedActionDigest: economicHash({ action: 'keep-q2-freight' }),
         incumbentPolicyRef: makeRef('S4', 'inc-nc', 'inc-nc'),
         comparatorRuleRef: makeRef('S2', 'comp-nc', 'comp-nc'),
-        registeredAt: '2027-01-12T00:00:00Z',
+        registeredAt: periodDate('01-12'),
         witnessedByRef: makeRef('EXTERNAL_AUDIT', 'wit-nc', 'wit-nc'),
         expectedBaselineNetProfit: { lower: '5000000', upper: '5000000' },
       };
       const changeNoChange: FieldTestInterventionChange = {
         interventionId: 'int-no-change',
-        changedAt: '2027-02-05T00:00:00Z',
+        changedAt: periodDate('02-05'),
         actionChanged: false,
         changedActionSummary: 'Maintain existing Q2 freight schedule',
         changedActionDigest: intendedNoChange.intendedActionDigest,
@@ -427,15 +431,15 @@ async function main() {
         authorizerRole: 'vp_ops',
         authorityScopeRef: makeRef('BUSINESS_OWNER', 'scope-ops', 'scope-ops'),
         authorizedActionDigest: changeNoChange.changedActionDigest,
-        authorizedAt: '2027-02-01T00:00:00Z',
-        validUntil: '2027-12-31T00:00:00Z',
+        authorizedAt: periodDate('02-01'),
+        validUntil: periodDate('12-31'),
         revokedAt: null,
         signedAuthorizationRef: makeRef('EXTERNAL_AUTH', 'auth-nc', 'auth-nc'),
       };
       const execNoChange: FieldTestExecutionOutcome = {
         interventionId: 'int-no-change',
         status: 'VERIFIED_READBACK',
-        observedAt: '2027-02-20T00:00:00Z',
+        observedAt: periodDate('02-20'),
         providerKey: 'erp-freight-2',
         providerReadbackRef: makeRef('EXTERNAL_ERP', 'rb-nc', 'rb-nc'),
         manualAttestationRef: null,
@@ -452,13 +456,13 @@ async function main() {
         intendedActionDigest: economicHash({ action: 'keep-pricing-west' }),
         incumbentPolicyRef: makeRef('S4', 'inc-http', 'inc-http'),
         comparatorRuleRef: makeRef('S2', 'comp-http', 'comp-http'),
-        registeredAt: '2027-01-14T00:00:00Z',
+        registeredAt: periodDate('01-14'),
         witnessedByRef: makeRef('EXTERNAL_AUDIT', 'wit-http', 'wit-http'),
         expectedBaselineNetProfit: { lower: '0', upper: '0' },
       };
       const changeHttpOnly: FieldTestInterventionChange = {
         interventionId: 'int-http-only',
-        changedAt: '2027-02-10T00:00:00Z',
+        changedAt: periodDate('02-10'),
         actionChanged: true,
         changedActionSummary: 'Push dynamic pricing update to ERP',
         changedActionDigest: economicHash({ action: 'dynamic-pricing-west' }),
@@ -472,15 +476,15 @@ async function main() {
         authorizerRole: 'cro',
         authorityScopeRef: makeRef('BUSINESS_OWNER', 'scope-cro', 'scope-cro'),
         authorizedActionDigest: changeHttpOnly.changedActionDigest,
-        authorizedAt: '2027-02-08T00:00:00Z',
-        validUntil: '2027-12-31T00:00:00Z',
+        authorizedAt: periodDate('02-08'),
+        validUntil: periodDate('12-31'),
         revokedAt: null,
         signedAuthorizationRef: makeRef('EXTERNAL_AUTH', 'auth-http', 'auth-http'),
       };
       const execHttpOnly: FieldTestExecutionOutcome = {
         interventionId: 'int-http-only',
         status: 'HTTP_ACCEPTED_ONLY',
-        observedAt: '2027-02-11T00:00:00Z',
+        observedAt: periodDate('02-11'),
         providerKey: 'http-202-only',
         providerReadbackRef: null,
         manualAttestationRef: null,
@@ -497,13 +501,13 @@ async function main() {
         intendedActionDigest: economicHash({ action: 'baseline-promo-east' }),
         incumbentPolicyRef: makeRef('S4', 'inc-fail', 'inc-fail'),
         comparatorRuleRef: makeRef('S2', 'comp-fail', 'comp-fail'),
-        registeredAt: '2027-01-15T00:00:00Z',
+        registeredAt: periodDate('01-15'),
         witnessedByRef: makeRef('EXTERNAL_AUDIT', 'wit-fail', 'wit-fail'),
         expectedBaselineNetProfit: { lower: '0', upper: '0' },
       };
       const changeFailed: FieldTestInterventionChange = {
         interventionId: 'int-failed-promo',
-        changedAt: '2027-02-12T00:00:00Z',
+        changedAt: periodDate('02-12'),
         actionChanged: true,
         changedActionSummary: 'Launch bundle discount experiment in hub-east',
         changedActionDigest: economicHash({ action: 'bundle-discount-east' }),
@@ -517,15 +521,15 @@ async function main() {
         authorizerRole: 'cmo',
         authorityScopeRef: makeRef('BUSINESS_OWNER', 'scope-cmo', 'scope-cmo'),
         authorizedActionDigest: changeFailed.changedActionDigest,
-        authorizedAt: '2027-02-10T00:00:00Z',
-        validUntil: '2027-12-31T00:00:00Z',
+        authorizedAt: periodDate('02-10'),
+        validUntil: periodDate('12-31'),
         revokedAt: null,
         signedAuthorizationRef: makeRef('EXTERNAL_AUTH', 'auth-fail', 'auth-fail'),
       };
       const execFailed: FieldTestExecutionOutcome = {
         interventionId: 'int-failed-promo',
         status: 'FAILED',
-        observedAt: '2027-03-20T00:00:00Z',
+        observedAt: periodDate('03-20'),
         providerKey: 'pos-east-44',
         providerReadbackRef: makeRef('EXTERNAL_ERP', 'rb-fail', 'rb-fail'),
         manualAttestationRef: null,
@@ -538,12 +542,12 @@ async function main() {
         // $150.6M total credits = $28.4M direct expense reduction + $11.4M depreciation reduction ($39.8M realized P&L) + $122.2M asset basis (EXCLUDED)
         {
           lineId: 'line-spirit-exp',
-          canonicalObjectId: 'gl-spirit-exp-2027',
+          canonicalObjectId: `gl-spirit-exp-${periodYear}`,
           interventionId: 'int-valid-supplier',
           reportingEntityId,
           currency: 'USD',
-          accrualAt: '2027-03-31T00:00:00Z',
-          periodCloseAt: '2027-04-15T00:00:00Z',
+          accrualAt: periodDate('03-31'),
+          periodCloseAt: periodDate('04-15'),
           recognitionClass: 'REALIZED_EXPENSE_REDUCTION',
           amount: { lower: '28400000', upper: '28400000' },
           costCategory: null,
@@ -553,12 +557,12 @@ async function main() {
         },
         {
           lineId: 'line-spirit-depr',
-          canonicalObjectId: 'gl-spirit-depr-2027',
+          canonicalObjectId: `gl-spirit-depr-${periodYear}`,
           interventionId: 'int-valid-supplier',
           reportingEntityId,
           currency: 'USD',
-          accrualAt: '2027-03-31T00:00:00Z',
-          periodCloseAt: '2027-04-15T00:00:00Z',
+          accrualAt: periodDate('03-31'),
+          periodCloseAt: periodDate('04-15'),
           recognitionClass: 'REALIZED_DEPRECIATION_REDUCTION',
           amount: { lower: '11400000', upper: '11400000' },
           costCategory: null,
@@ -568,12 +572,12 @@ async function main() {
         },
         {
           lineId: 'line-spirit-asset-basis',
-          canonicalObjectId: 'gl-spirit-basis-2027',
+          canonicalObjectId: `gl-spirit-basis-${periodYear}`,
           interventionId: 'int-valid-supplier',
           reportingEntityId,
           currency: 'USD',
-          accrualAt: '2027-03-31T00:00:00Z',
-          periodCloseAt: '2027-04-15T00:00:00Z',
+          accrualAt: periodDate('03-31'),
+          periodCloseAt: periodDate('04-15'),
           recognitionClass: 'ASSET_BASIS_ADJUSTMENT',
           amount: { lower: '122200000', upper: '122200000' },
           costCategory: null,
@@ -583,12 +587,12 @@ async function main() {
         },
         {
           lineId: 'line-valid-cost',
-          canonicalObjectId: 'gl-valid-cost-2027',
+          canonicalObjectId: `gl-valid-cost-${periodYear}`,
           interventionId: 'int-valid-supplier',
           reportingEntityId,
           currency: 'USD',
-          accrualAt: '2027-03-31T00:00:00Z',
-          periodCloseAt: '2027-04-15T00:00:00Z',
+          accrualAt: periodDate('03-31'),
+          periodCloseAt: periodDate('04-15'),
           recognitionClass: 'INCREMENTAL_COST',
           amount: { lower: '1800000', upper: '1800000' },
           costCategory: 'INTERVENTION',
@@ -599,12 +603,12 @@ async function main() {
         // Adopted original plan had $12M realized revenue, MUST NOT be attributed to FINNOR
         {
           lineId: 'line-nc-rev',
-          canonicalObjectId: 'gl-nc-rev-2027',
+          canonicalObjectId: `gl-nc-rev-${periodYear}`,
           interventionId: 'int-no-change',
           reportingEntityId,
           currency: 'USD',
-          accrualAt: '2027-03-31T00:00:00Z',
-          periodCloseAt: '2027-04-15T00:00:00Z',
+          accrualAt: periodDate('03-31'),
+          periodCloseAt: periodDate('04-15'),
           recognitionClass: 'REALIZED_OPERATING_REVENUE',
           amount: { lower: '12000000', upper: '12000000' },
           costCategory: null,
@@ -615,12 +619,12 @@ async function main() {
         // HTTP_ACCEPTED_ONLY incurred $500K system cost (still counted!) and $10M projected margin (excluded!)
         {
           lineId: 'line-http-cost',
-          canonicalObjectId: 'gl-http-cost-2027',
+          canonicalObjectId: `gl-http-cost-${periodYear}`,
           interventionId: 'int-http-only',
           reportingEntityId,
           currency: 'USD',
-          accrualAt: '2027-03-31T00:00:00Z',
-          periodCloseAt: '2027-04-15T00:00:00Z',
+          accrualAt: periodDate('03-31'),
+          periodCloseAt: periodDate('04-15'),
           recognitionClass: 'INCREMENTAL_COST',
           amount: { lower: '500000', upper: '500000' },
           costCategory: 'SYSTEM',
@@ -630,12 +634,12 @@ async function main() {
         },
         {
           lineId: 'line-http-proj',
-          canonicalObjectId: 'gl-http-proj-2027',
+          canonicalObjectId: `gl-http-proj-${periodYear}`,
           interventionId: 'int-http-only',
           reportingEntityId,
           currency: 'USD',
-          accrualAt: '2027-03-31T00:00:00Z',
-          periodCloseAt: '2027-04-15T00:00:00Z',
+          accrualAt: periodDate('03-31'),
+          periodCloseAt: periodDate('04-15'),
           recognitionClass: 'PROJECTED_MARGIN',
           amount: { lower: '40000000', upper: '40000000' },
           costCategory: null,
@@ -646,12 +650,12 @@ async function main() {
         // FAILED intervention incurred $2M incremental cost + $6M restructuring loss -> -$8M net!
         {
           lineId: 'line-fail-loss',
-          canonicalObjectId: 'gl-fail-loss-2027',
+          canonicalObjectId: `gl-fail-loss-${periodYear}`,
           interventionId: 'int-failed-promo',
           reportingEntityId,
           currency: 'USD',
-          accrualAt: '2027-03-31T00:00:00Z',
-          periodCloseAt: '2027-04-15T00:00:00Z',
+          accrualAt: periodDate('03-31'),
+          periodCloseAt: periodDate('04-15'),
           recognitionClass: 'REALIZED_RESTRUCTURING_COST',
           amount: { lower: '6000000', upper: '6000000' },
           costCategory: null,
@@ -661,12 +665,12 @@ async function main() {
         },
         {
           lineId: 'line-fail-cost',
-          canonicalObjectId: 'gl-fail-cost-2027',
+          canonicalObjectId: `gl-fail-cost-${periodYear}`,
           interventionId: 'int-failed-promo',
           reportingEntityId,
           currency: 'USD',
-          accrualAt: '2027-03-31T00:00:00Z',
-          periodCloseAt: '2027-04-15T00:00:00Z',
+          accrualAt: periodDate('03-31'),
+          periodCloseAt: periodDate('04-15'),
           recognitionClass: 'INCREMENTAL_COST',
           amount: { lower: '2000000', upper: '2000000' },
           costCategory: 'INTERVENTION',
@@ -677,12 +681,12 @@ async function main() {
         // Entity-level EXCLUDED items: unrelated acquisition ($140M), market gain ($85M), unrealized mark ($30M), debt draw ($25M)
         {
           lineId: 'line-excl-acq',
-          canonicalObjectId: 'gl-acq-bolt-on-2027',
+          canonicalObjectId: `gl-acq-bolt-on-${periodYear}`,
           interventionId: null,
           reportingEntityId,
           currency: 'USD',
-          accrualAt: '2027-03-31T00:00:00Z',
-          periodCloseAt: '2027-04-15T00:00:00Z',
+          accrualAt: periodDate('03-31'),
+          periodCloseAt: periodDate('04-15'),
           recognitionClass: 'UNRELATED_ACQUISITION_GAIN',
           amount: { lower: '140000000', upper: '140000000' },
           costCategory: null,
@@ -692,12 +696,12 @@ async function main() {
         },
         {
           lineId: 'line-excl-mkt',
-          canonicalObjectId: 'gl-mkt-tailwind-2027',
+          canonicalObjectId: `gl-mkt-tailwind-${periodYear}`,
           interventionId: null,
           reportingEntityId,
           currency: 'USD',
-          accrualAt: '2027-03-31T00:00:00Z',
-          periodCloseAt: '2027-04-15T00:00:00Z',
+          accrualAt: periodDate('03-31'),
+          periodCloseAt: periodDate('04-15'),
           recognitionClass: 'MARKET_GAIN',
           amount: { lower: '85000000', upper: '85000000' },
           costCategory: null,
@@ -707,12 +711,12 @@ async function main() {
         },
         {
           lineId: 'line-excl-mark',
-          canonicalObjectId: 'gl-unrealized-mark-2027',
+          canonicalObjectId: `gl-unrealized-mark-${periodYear}`,
           interventionId: null,
           reportingEntityId,
           currency: 'USD',
-          accrualAt: '2027-03-31T00:00:00Z',
-          periodCloseAt: '2027-04-15T00:00:00Z',
+          accrualAt: periodDate('03-31'),
+          periodCloseAt: periodDate('04-15'),
           recognitionClass: 'UNREALIZED_MARK',
           amount: { lower: '30000000', upper: '30000000' },
           costCategory: null,
@@ -722,12 +726,12 @@ async function main() {
         },
         {
           lineId: 'line-excl-debt',
-          canonicalObjectId: 'gl-debt-draw-2027',
+          canonicalObjectId: `gl-debt-draw-${periodYear}`,
           interventionId: null,
           reportingEntityId,
           currency: 'USD',
-          accrualAt: '2027-03-31T00:00:00Z',
-          periodCloseAt: '2027-04-15T00:00:00Z',
+          accrualAt: periodDate('03-31'),
+          periodCloseAt: periodDate('04-15'),
           recognitionClass: 'DEBT_DRAW',
           amount: { lower: '25000000', upper: '25000000' },
           costCategory: null,
@@ -819,7 +823,7 @@ async function main() {
 
       const reconciledRecord = await reconcileEnterpriseFieldTestLedger(ctx, {
         mandateRecordId: mandateId,
-        asOf: '2027-04-30T00:00:00Z',
+        asOf: periodDate('04-30'),
         elapsedMonths: 4,
         intendedActions: [intendedValid, intendedNoChange, intendedHttpOnly, intendedFailed],
         interventionChanges: [changeValid, changeNoChange, changeHttpOnly, changeFailed],
@@ -913,14 +917,14 @@ async function main() {
             ...accountingLines[0]!,
             lineId: 'line-dup-claim',
             interventionId: 'int-failed-promo',
-            // Same canonicalObjectId: 'gl-spirit-exp-2027'
+            // Same canonicalObjectId: `gl-spirit-exp-${periodYear}`
           },
         ];
         let caughtCode = '';
         try {
           await reconcileEnterpriseFieldTestLedger(ctx, {
             mandateRecordId: mandateId,
-            asOf: '2027-04-30T00:00:00Z',
+            asOf: periodDate('04-30'),
             elapsedMonths: 4,
             intendedActions: [intendedValid, intendedFailed],
             interventionChanges: [changeValid, changeFailed],
@@ -941,7 +945,7 @@ async function main() {
         cases.push({
           name: 'reject-double-claimed-economic-object',
           status: 'PASS',
-          inputs: { duplicateCanonicalObjectId: 'gl-spirit-exp-2027' },
+          inputs: { duplicateCanonicalObjectId: `gl-spirit-exp-${periodYear}` },
           steps: ['Submit two accounting lines with identical canonicalObjectId across two interventions', 'Assert DUPLICATE_ECONOMIC_OBJECT_CLAIM is thrown'],
           observed: { errorCode: caughtCode },
         });
@@ -959,7 +963,7 @@ async function main() {
         try {
           await reconcileEnterpriseFieldTestLedger(ctx, {
             mandateRecordId: mandateId,
-            asOf: '2027-04-30T00:00:00Z',
+            asOf: periodDate('04-30'),
             elapsedMonths: 4,
             intendedActions: [intendedValid],
             interventionChanges: [changeValid],
@@ -1009,7 +1013,7 @@ async function main() {
         };
         const overlapRes = await reconcileEnterpriseFieldTestLedger(ctx, {
           mandateRecordId: mandateId,
-          asOf: '2027-04-30T00:00:00Z',
+          asOf: periodDate('04-30'),
           elapsedMonths: 4,
           intendedActions: [intendedValid, overlapIntended],
           interventionChanges: [changeValid, overlapChange],
@@ -1049,8 +1053,8 @@ async function main() {
           kind: 'RECLASSIFICATION',
           affectedInterventionIds: ['int-valid-supplier'],
           affectedLineIds: ['line-spirit-exp'],
-          effectiveAt: '2027-05-05T00:00:00Z',
-          recordedAt: '2027-05-05T00:00:00Z',
+          effectiveAt: periodDate('05-05'),
+          recordedAt: periodDate('05-05'),
           reason: 'Controller reclassified $8.4M of supplier credit from direct expense to asset basis',
           sourceRef: makeRef('EXTERNAL_FINANCE', 'restatement-src-1', 'restatement-src-1'),
           resolvedByReconciliationRef: null,
@@ -1066,7 +1070,7 @@ async function main() {
         // Reconcile while restatement notice is UNRESOLVED -> claimCurrent must be false!
         const unresolvedRec = await reconcileEnterpriseFieldTestLedger(ctx, {
           mandateRecordId: mandateId,
-          asOf: '2027-05-10T00:00:00Z',
+          asOf: periodDate('05-10'),
           elapsedMonths: 4,
           intendedActions: [intendedValid],
           interventionChanges: [changeValid],
@@ -1090,7 +1094,7 @@ async function main() {
         const revisedExpLine: FieldTestAccountingLine = {
           ...accountingLines[0]!,
           lineId: 'line-spirit-exp-rev2',
-          canonicalObjectId: 'gl-spirit-exp-2027',
+          canonicalObjectId: `gl-spirit-exp-${periodYear}`,
           amount: { lower: '20000000', upper: '20000000' },
           supersedesLineId: 'line-spirit-exp',
         };
@@ -1100,7 +1104,7 @@ async function main() {
         };
         const resolvedRec = await reconcileEnterpriseFieldTestLedger(ctx, {
           mandateRecordId: mandateId,
-          asOf: '2027-05-12T00:00:00Z',
+          asOf: periodDate('05-12'),
           elapsedMonths: 4,
           intendedActions: [intendedValid],
           interventionChanges: [changeValid],
@@ -1152,8 +1156,8 @@ async function main() {
           interventionId: 'int-valid-supplier',
           reportingEntityId,
           currency: 'USD',
-          accrualAt: '2027-12-15T00:00:00Z',
-          periodCloseAt: '2027-12-31T00:00:00Z',
+          accrualAt: periodDate('12-15'),
+          periodCloseAt: periodDate('12-31'),
           recognitionClass: 'REALIZED_EXPENSE_REDUCTION',
           amount: { lower: '220000000', upper: '220000000' },
           costCategory: null,
@@ -1167,8 +1171,8 @@ async function main() {
           interventionId: 'int-valid-supplier',
           reportingEntityId,
           currency: 'USD',
-          accrualAt: '2027-12-15T00:00:00Z',
-          periodCloseAt: '2027-12-31T00:00:00Z',
+          accrualAt: periodDate('12-15'),
+          periodCloseAt: periodDate('12-31'),
           recognitionClass: 'INCREMENTAL_COST',
           amount: { lower: '10000000', upper: '10000000' },
           costCategory: 'INTERVENTION',
@@ -1190,7 +1194,7 @@ async function main() {
         // 8a. Durable local/test reconciliation -> fieldGate MUST stay OPEN!
         const localBigRec = await reconcileEnterpriseFieldTestLedger(ctx, {
           mandateRecordId: mandateId,
-          asOf: '2027-12-31T00:00:00Z',
+          asOf: periodDate('12-31'),
           elapsedMonths: 12,
           intendedActions: [intendedValid],
           interventionChanges: [changeValid],
@@ -1238,8 +1242,8 @@ async function main() {
           principalId: ownerId,
           mandate,
           mandateRef: reg1.ref,
-          reconciledAt: '2028-01-10T00:00:00Z',
-          asOf: '2027-12-31T00:00:00Z',
+          reconciledAt: `${periodYear + 1}-01-10T00:00:00Z`,
+          asOf: periodDate('12-31'),
           elapsedMonths: 12,
           intendedActions: [intendedValid],
           interventionChanges: [changeValid],
@@ -1250,7 +1254,7 @@ async function main() {
           opportunities: [],
           restatementNotices: [],
           evidence: makeEvidence(allFieldRefs, tenantId, {
-            knowledgeAt: '2028-01-05T00:00:00Z',
+            knowledgeAt: `${periodYear + 1}-01-05T00:00:00Z`,
             independent: true,
             sourceOrigin: 'FIELD',
             protectionDomain: 'REVIEWED_PROTECTED_DOMAIN',
@@ -1269,8 +1273,8 @@ async function main() {
         // submitted lines nor the date their supporting record was stored changes accrual.
         const money = fc.integer({ min: 1, max: 100_000 });
         const interval = (lower: number, upper = lower) => ({ lower: String(lower), upper: String(upper) });
-        const cutoff = '2027-12-15T00:00:00Z';
-        const nextInstant = '2027-12-15T00:00:00.001Z';
+        const cutoff = periodDate('12-15');
+        const nextInstant = new Date(Date.parse(cutoff) + 1).toISOString();
         const accountingProperty = fc.property(money, money, money, fc.boolean(), fc.boolean(),
           (loss, gain, cost, corrected, reversed) => {
             const original = { ...bigLine, currency: corrected ? 'EUR' : 'USD', amount: interval(-loss, gain) };
@@ -1305,7 +1309,7 @@ async function main() {
             accrualAt: nextInstant, amount: interval(newValue) };
           const lines = reversed ? [replacement, first] : [first, replacement];
           for (const line of lines) await appendEnterpriseFieldTestEntry(ctx, { mandateRecordId: record.ref.id,
-            entryKind: 'ACCOUNTING_LINE', entry: line, validAt: '2027-12-20T00:00:00Z', idempotencyKey: key + line.lineId });
+            entryKind: 'ACCOUNTING_LINE', entry: line, validAt: periodDate('12-20'), idempotencyKey: key + line.lineId });
           const input = { mandateRecordId: record.ref.id, elapsedMonths: 12, intendedActions: [intendedValid],
             interventionChanges: [changeValid], authorizations: [authValid], executionOutcomes: [execValid],
             counterfactuals: [bigCf], accountingLines: [], opportunities: [], restatementNotices: [], allIncrementalCostsBookedOnce: true };
@@ -1363,7 +1367,7 @@ async function main() {
         try {
           await reconcileEnterpriseFieldTestLedger(foreignCtx, {
             mandateRecordId: mandateId,
-            asOf: '2027-04-30T00:00:00Z',
+            asOf: periodDate('04-30'),
             elapsedMonths: 4,
             intendedActions: [],
             interventionChanges: [],

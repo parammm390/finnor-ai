@@ -1,8 +1,8 @@
 "use client"
 
 import { useEffect, useMemo, useRef, useState } from "react"
-import { centropyPost as jarvisPost, CentropyApiError as JarvisApiError } from "@/components/centropy/lib/api"
-import { useCentropyAuth as useJarvisAuth } from "@/components/centropy/lib/centropy-auth"
+import { centropyPost, CentropyApiError } from "@/components/centropy/lib/api"
+import { useCentropyAuth } from "@/components/centropy/lib/centropy-auth"
 import {
   DecisionSliceRefSchema, DecisionSliceViewSchema, DecisionContextViewSchema, DecisionWitnessViewSchema, P4InputBindingViewSchema,
   type DecisionSliceView, type DecisionSliceRef, type DecisionContextView, type DecisionWitnessView,
@@ -19,7 +19,7 @@ export function DecisionSlicePanel({ workId, investmentCaseId, modelVersionId, s
   workId: string | null; investmentCaseId: string; modelVersionId: string | null;
   scenarioIds?: string[]; writable: boolean; onRefresh: () => void;
 }) {
-  const auth = useJarvisAuth()
+  const auth = useCentropyAuth()
   const bindingScope = `${auth.session?.user.id ?? "anonymous"}:${workId}:${investmentCaseId}:${modelVersionId}:${scenarioIds.join(",")}`
   const bindingKey = `finnor-m1-p4-refs:${bindingScope}`
   const [p4State, setP4State] = useState<ScopedP4Inputs>({ scope: "", inputs: {} })
@@ -71,11 +71,11 @@ export function DecisionSlicePanel({ workId, investmentCaseId, modelVersionId, s
   }
 
   async function load(ref: DecisionSliceRef): Promise<RecordView> {
-    const response = await jarvisPost<{ slice: unknown }>("company-brain/decision-slice-view", { sliceRef: ref })
+    const response = await centropyPost<{ slice: unknown }>("company-brain/decision-slice-view", { sliceRef: ref })
     const slice = DecisionSliceViewSchema.parse(response.slice)
     if (!sameRef(slice.ref, ref) || slice.envelope.work.id !== workId ||
       !slice.materialVariables.some(variable => variable.ownerRef.id === modelVersionId)) throw new Error("Decision context does not match the selected Work and model.")
-    const responseContext = await jarvisPost<{ context: unknown }>("company-brain/decision-slice-context", { sliceRef: ref })
+    const responseContext = await centropyPost<{ context: unknown }>("company-brain/decision-slice-context", { sliceRef: ref })
     const context = DecisionContextViewSchema.parse(responseContext.context)
     return { scope, slice, context }
   }
@@ -98,7 +98,7 @@ export function DecisionSlicePanel({ workId, investmentCaseId, modelVersionId, s
         } catch (cause) {
           if (!active || epoch.current !== generation) return
           sessionStorage.removeItem(storageKey)
-          setError(cause instanceof JarvisApiError && cause.status === 409 ? "Decision context is stale. Compile from current sources." : "Decision context unavailable. No cached evidence is shown.")
+          setError(cause instanceof CentropyApiError && cause.status === 409 ? "Decision context is stale. Compile from current sources." : "Decision context unavailable. No cached evidence is shown.")
         } finally { if (active && epoch.current === generation) setBusy(false) }
       })()
     }
@@ -115,7 +115,7 @@ export function DecisionSlicePanel({ workId, investmentCaseId, modelVersionId, s
     catch (cause) {
       if (epoch.current !== generation) return
       setView(null); setWitness(null); sessionStorage.removeItem(storageKey)
-      setError(cause instanceof JarvisApiError && cause.status === 409 ? "Decision context is stale or another revision won. Reload or compile from current sources." : "Decision context unavailable. No cached evidence is shown.")
+      setError(cause instanceof CentropyApiError && cause.status === 409 ? "Decision context is stale or another revision won. Reload or compile from current sources." : "Decision context unavailable. No cached evidence is shown.")
     } finally {
       if (epoch.current === generation) { writing.current = false; setBusy(false) }
     }
@@ -126,7 +126,7 @@ export function DecisionSlicePanel({ workId, investmentCaseId, modelVersionId, s
     const generation = epoch.current
     void perform(async () => {
       setWitness(null); setView(null)
-      const response = await jarvisPost<{ slice: unknown }>("company-brain/decision-slice-compile", {
+      const response = await centropyPost<{ slice: unknown }>("company-brain/decision-slice-compile", {
         schema: "finnor.decision-slice-request.v1", workId, purpose: "ACQUISITION",
         source: { kind: "UNDERWRITING", investmentCaseId, modelVersionId, ...(scenarioIds.length ? { scenarioIds } : {}),
           ...(Object.keys(p4Inputs).length ? { evidenceDerivationInputs: p4Inputs } : {}) },
@@ -145,7 +145,7 @@ export function DecisionSlicePanel({ workId, investmentCaseId, modelVersionId, s
     const generation = epoch.current
     void perform(async () => {
       setWitness(null)
-      const result = DecisionWitnessViewSchema.parse(await jarvisPost("company-brain/decision-slice-witness", { sliceRef: current.slice.ref, variableId }))
+      const result = DecisionWitnessViewSchema.parse(await centropyPost("company-brain/decision-slice-witness", { sliceRef: current.slice.ref, variableId }))
       if (!sameRef(result.sliceRef, current.slice.ref) || result.variable.id !== variableId) throw new Error("Witness does not match this decision variable.")
       if (epoch.current === generation) setWitness(result)
     })
@@ -155,7 +155,7 @@ export function DecisionSlicePanel({ workId, investmentCaseId, modelVersionId, s
     if (!current) return
     const generation = epoch.current
     void perform(async () => {
-      const result = await jarvisPost<{ status: string; executionAuthorityGranted: false }>("company-brain/decision-slice-consume", { sliceRef: current.slice.ref, use })
+      const result = await centropyPost<{ status: string; executionAuthorityGranted: false }>("company-brain/decision-slice-consume", { sliceRef: current.slice.ref, use })
       if (result.executionAuthorityGranted !== false) throw new Error("Unsupported decision authority response.")
       if (epoch.current !== generation) return
       setNotice(result.status === "INSUFFICIENT_DECISION_COVERAGE" ? "Decision refused: material coverage is unresolved."
@@ -169,7 +169,7 @@ export function DecisionSlicePanel({ workId, investmentCaseId, modelVersionId, s
     if (!current) return
     const generation = epoch.current
     void perform(async () => {
-      const response = await jarvisPost<{ context: unknown }>("company-brain/decision-slice-patch", {
+      const response = await centropyPost<{ context: unknown }>("company-brain/decision-slice-patch", {
         sliceRef: current.slice.ref, expectedContextRef: current.context.ref,
         patch: { notes: notes.split("\n").filter(line => line.trim()).slice(0, 32) },
       })

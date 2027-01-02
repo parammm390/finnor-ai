@@ -1,4 +1,4 @@
-// jarvis-v3 P4.T1 — extracts a plugin's own simulate() prediction out of a
+// Extracts a plugin's own simulate() prediction out of a
 // domain_action's predictedReceipt column (written once, at plan-creation time,
 // by orchestration/src/planner.ts's predictedReceipts[i] — see B2.T2). Shared by
 // GET /api/actions/pending (pre-execution: the approval card's own predicted

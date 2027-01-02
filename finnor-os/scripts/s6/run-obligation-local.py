@@ -1,7 +1,7 @@
 """Existing disposable DB only; credentials are explicitly test authority."""
 import os,pathlib,subprocess,json,hashlib,datetime,urllib.parse,uuid
 repo=pathlib.Path(__file__).resolve().parents[3]
-out=pathlib.Path(os.environ.get('FINNOR_S6_OBLIGATION_EVIDENCE_DIR',str(repo/'scope-6/scope-evidence/obligation-owner-second')))
+out=pathlib.Path(os.environ.get('FINNOR_S6_OBLIGATION_EVIDENCE_DIR',str(repo/'verification/governed-execution/scope-evidence/obligation-owner-second')))
 out.mkdir(parents=True,exist_ok=False)
 env={k:v for k,v in os.environ.items() if k in ('PATH','HOME','TMPDIR')}
 env.update(NODE_ENV='test',CI='1',LOG_LEVEL='silent',AUTH_DEV_BYPASS='1',RATE_LIMIT_PER_MINUTE='100000',FINNOR_TEST_MANAGED_EXTENSIONS='omit',FINNOR_S6_OBLIGATION_EVIDENCE_DIR=str(out),FINNOR_S4_POLICY_STORE=str(out/'ordinary-policies'),FINNOR_S3_MODEL_STORE=str(out/'ordinary-models'),FINNOR_S3_PYTHON='/tmp/finnor-s3-python/bin/python',FINNOR_S5_PYTHON='/tmp/finnor-s3-python/bin/python',DATABASE_URL=os.environ['FINNOR_S6_DATABASE_URL'],FINNOR_S6_ADMIN_DATABASE_URL=os.environ['FINNOR_S6_ADMIN_DATABASE_URL'])

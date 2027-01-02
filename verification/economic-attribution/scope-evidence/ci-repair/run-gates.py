@@ -1,7 +1,7 @@
 """Run reviewable command plans; retain each real exit and fail their aggregate."""
 import datetime,hashlib,json,os,pathlib,signal,subprocess,sys
 plan_path=pathlib.Path(sys.argv[1]).resolve();out=pathlib.Path(sys.argv[2]).resolve();out.mkdir(parents=True,exist_ok=False)
-root=pathlib.Path(__file__).resolve().parents[3]
+root=pathlib.Path(__file__).resolve().parents[4]
 plan=json.loads(plan_path.read_text());results=[]
 for gate in plan:
     start=datetime.datetime.now(datetime.timezone.utc).isoformat()

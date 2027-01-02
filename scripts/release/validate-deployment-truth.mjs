@@ -126,13 +126,15 @@ function scanWorker(path) {
 }
 scanWorker(join(repoRoot, "finnor-os/apps/worker/src"))
 
-for (const marker of ["bash scripts/release/smoke-worker-image.sh", "docker push", "preflight-production.mjs", "--image-digest", "configure-vercel-realtime.mjs --apply", "deploy-aws-compute-plane.mjs", "deploy_stage preparing", "deploy_stage routing", "deploy_stage finalized", "deploy_stage rollout", "verify-production-parity.mjs", "deploy-production.mjs supplierCanaryApp", "deploy-production.mjs supplierCanaryAuth", "Verify final PE product authority readiness", "readiness-release-gate", "uses: ./.github/workflows/release-readiness.yml"]) required(workflow.includes(marker), `production workflow omits required release marker: ${marker}`)
+for (const marker of ["runtime-arm64-artifact", "stage-ec2-release.mjs", "ec2-suppliers.mjs", "verify-observed-delivery.mjs", "readiness-release-gate", "uses: ./.github/workflows/release-readiness.yml"]) {
+  required(workflow.includes(marker), `production workflow omits required release marker: ${marker}`)
+}
+required(!/deploy-production\.mjs|deploy-aws-compute-plane\.mjs|VERCEL_TOKEN|target=legacy/.test(workflow), "production workflow contains retired publication paths")
 const readinessWorkflow = read(".github/workflows/release-readiness.yml")
 for (const marker of ["npm run release:scope4-digital-twin", "npm run release:scope5-epistemic-impact"]) required(readinessWorkflow.includes(marker), `shared PR/production readiness omits ${marker}`)
 required(!workflow.includes("run-p8-production-water-retirement.mjs") && !workflow.includes("release:scope5:rollout"), "software-only production release contains a separately protected product-authority or Scope-5 effect")
 const workerSmoke = read("scripts/release/smoke-worker-image.sh")
 for (const marker of ['docker build --file finnor-os/Dockerfile.worker --tag "$image" .', "REALTIME INTERACTIVE BACKGROUND HEAVY", "/healthz", "SIGTERM", '[[ "$exit_code" == "0" ]]']) required(workerSmoke.includes(marker), `shared worker image gate lost ${marker}`)
-for (const argument of ['--preflight-evidence="$FINNOR_PREFLIGHT_EVIDENCE"', '--database-env="$FINNOR_PROTECTED_DATABASE_ENV"', '--image-digest="$FINNOR_ECR_IMAGE_DIGEST"']) required(workflow.includes(argument), `compute deploy argument does not match the exact --key=value parser: ${argument}`)
 required(!workflow.includes("azure/login") && !workflow.includes("deploy-azure-worker") && !workflow.includes("FINNOR_CORE_CERTIFICATION_FILE="), "production workflow still carries Azure or Phase 6 certification machinery")
 const backendCi = read(".github/workflows/ci.yml")
 required(backendCi.includes("  worker-image:") && backendCi.includes("run: bash scripts/release/smoke-worker-image.sh"), "mandatory PR backend gate omits the exact production worker image smoke")
@@ -145,7 +147,6 @@ required(!backendCi.includes("vercel@") && !artifactProof.includes('run("vercel"
 const prVerdict = read(".github/workflows/pr-verdict.yml")
 required(prVerdict.includes("uses: ./.github/workflows/ci.yml") && backendCi.includes("npm test -- --exclude tests/integration/phase6-conversation-context-kernel.test.ts"), "PR backend gate must run the full active suite while excluding the retired Phase 6 integration fixture")
 required(!/\bprj_[A-Za-z0-9]+|\bteam_[A-Za-z0-9]+/.test(workflow), "production workflow must resolve Vercel IDs from the canonical contract")
-required(workflow.includes("production.contract.json').topology.api") && read("scripts/release/deploy-production.mjs").includes("production.contract.json"), "Vercel release stages must consume the canonical deployment contract")
 
 let oidcAt = -1
 try {
@@ -153,18 +154,15 @@ try {
 } catch (error) {
   fail(error.message)
 }
-const pushAt = workflow.indexOf("docker push")
-const preflightAt = workflow.indexOf("preflight-production.mjs")
-const migrationAt = workflow.indexOf("release:migrate:production", preflightAt)
-const workerAt = workflow.indexOf("deploy-aws-compute-plane.mjs")
-const parityAt = workflow.indexOf("verify-production-parity.mjs")
-const canaryAppAt = workflow.indexOf("deploy-production.mjs supplierCanaryApp --output-file")
-const canaryAuthAt = workflow.indexOf("deploy-production.mjs supplierCanaryAuth --output-file")
-const readinessAt = workflow.indexOf("verify-production-readiness.mjs")
-required(oidcAt >= 0 && oidcAt < pushAt && pushAt < preflightAt && preflightAt < canaryAppAt && canaryAppAt < canaryAuthAt && canaryAuthAt < migrationAt && migrationAt < workerAt && workerAt < parityAt && parityAt < readinessAt, "production workflow ordering is not OIDC -> image -> preflight -> supplier canaries -> migration -> four-class compute -> parity -> read-only readiness")
+const preflightAt = workflow.indexOf("activate-ec2-release.mjs --preflight-only")
+const migrationAt = workflow.indexOf("release:migrate:production -- --ec2")
+const workerAt = workflow.indexOf("ec2-worker-credential.mjs")
+const activationAt = workflow.indexOf("activate-ec2-release.mjs >>")
+required(oidcAt >= 0 && oidcAt < preflightAt && preflightAt < migrationAt && migrationAt < workerAt && workerAt < activationAt,
+  "EC2 activation requires OIDC, preflight, migration, restricted worker credentials and origin switch in order")
 
 if (failures.length) {
   console.error(`Deployment truth validation failed:\n- ${failures.join("\n- ")}`)
   process.exit(1)
 }
-console.log(JSON.stringify({ ok: true, phase: "8", provider: "aws-ecs-fargate", contract: "infra/deployment/production.contract.json" }, null, 2))
+console.log(JSON.stringify({ ok: true, provider: "ec2", contract: "infra/deployment/production.contract.json" }, null, 2))

@@ -1,9 +1,9 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState } from "react"
-import { useCentropyAuth as useJarvisAuth } from "@/components/centropy/lib/centropy-auth"
-import { centropyPost as jarvisPost, CentropyApiError as JarvisApiError } from "@/components/centropy/lib/api"
-import type { paths } from "@/lib/jarvis/openapi-types"
+import { useCentropyAuth } from "@/components/centropy/lib/centropy-auth"
+import { centropyPost, CentropyApiError } from "@/components/centropy/lib/api"
+import type { paths } from "@/lib/centropy/openapi-types"
 
 type Projection = paths["/api/company-brain/deliberation-projection"]["post"]["responses"][200]["content"]["application/json"]
 type Props = { root: { entityType: string; entityId: string }; workId: string | null; threadId: string }
@@ -11,7 +11,7 @@ const explanation = (value: string) => value.replaceAll("_", " ").toLowerCase()
 
 /** Canonical current view; private responses never survive a scope/epoch change. */
 export function DeliberationPanel({ root, workId, threadId }: Props) {
-  const { session } = useJarvisAuth()
+  const { session } = useCentropyAuth()
   const identity = [session?.user.id ?? "signed-out", session?.access_token ?? "", threadId, root.entityType, root.entityId, workId ?? "none"].join(":")
   const currentIdentity = useRef(identity)
   currentIdentity.current = identity
@@ -29,7 +29,7 @@ export function DeliberationPanel({ root, workId, threadId }: Props) {
     if (inFlight.current?.identity === expected) return
     const active = { identity: expected, sequence }; inFlight.current = active
     try {
-      const data = await jarvisPost<Projection>("company-brain/deliberation-projection", { root: { entityType: root.entityType, entityId: root.entityId }, workId })
+      const data = await centropyPost<Projection>("company-brain/deliberation-projection", { root: { entityType: root.entityType, entityId: root.entityId }, workId })
       if (sequence !== epoch.current || currentIdentity.current !== expected) return
       if (data.workId !== workId || data.policies.some(p => p.policy.envelope.work.id !== workId)) {
         clear(); setMessage("Deliberation is unavailable for this Work."); return
@@ -39,7 +39,7 @@ export function DeliberationPanel({ root, workId, threadId }: Props) {
     } catch (error) {
       if (sequence === epoch.current && currentIdentity.current === expected) {
         clear()
-        setMessage(error instanceof JarvisApiError && [401, 403, 404].includes(error.status) ? "Deliberation unavailable in the current access scope." : "Current deliberation could not be verified.")
+        setMessage(error instanceof CentropyApiError && [401, 403, 404].includes(error.status) ? "Deliberation unavailable in the current access scope." : "Current deliberation could not be verified.")
       }
     } finally { if (inFlight.current === active) inFlight.current = null }
   }, [identity, session, workId, root.entityId, root.entityType, clear])
@@ -64,7 +64,7 @@ export function DeliberationPanel({ root, workId, threadId }: Props) {
     const sequence = ++epoch.current, expected = identity
     clear(); setBusy(true)
     try {
-      await jarvisPost("company-brain/deliberation-" + operation, operation === "submit" ? {
+      await centropyPost("company-brain/deliberation-" + operation, operation === "submit" ? {
         schema: "finnor.deliberation-request.v1", programId: candidate!.programId,
         policyRequest: candidate!.policyRequest, computeGrant: candidate!.computeGrant,
         idempotencyKey: crypto.randomUUID(), mode: "ordinary_disposable", strategy: "ADAPTIVE",
@@ -74,7 +74,7 @@ export function DeliberationPanel({ root, workId, threadId }: Props) {
     } catch (error) {
       if (sequence === epoch.current && currentIdentity.current === expected) {
         clear()
-        const predicate = error instanceof JarvisApiError ? (error.details as { predicate?: string } | undefined)?.predicate : null
+        const predicate = error instanceof CentropyApiError ? (error.details as { predicate?: string } | undefined)?.predicate : null
         setMessage(predicate ? explanation(predicate) : "The original allocation could not confirm this deliberation transition.")
       }
     } finally { if (sequence === epoch.current && currentIdentity.current === expected) setBusy(false) }

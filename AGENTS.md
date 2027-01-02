@@ -126,6 +126,8 @@ Name CI checks for what they verify. Report failures through the behavior affect
 
 ## How to read this repository
 
+Use the [verification index](verification/README.md) to locate owner scripts, frozen plans, and replay evidence by domain. The [repository map](README.md) points to current application code.
+
 Use this guide for product decisions and the [README](README.md) for current entry points. When a document and the application disagree, follow the route from the signed-in person's screen to the code that reads or changes the record. Correct the living guide that sent you down the wrong path.
 
 Current contract `documentation`: `README.md`.

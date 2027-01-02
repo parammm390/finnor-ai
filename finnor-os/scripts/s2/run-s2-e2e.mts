@@ -20,11 +20,11 @@ import { designExperiments, projectExperimentRealization, resumeExperimentRealiz
 import { POST as experimentPost } from "../../apps/api/app/api/experiments/[operation]/route";
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
-const output = resolve(process.env.FINNOR_S2_EVIDENCE_DIR ?? join(repo, "scope-2/scope-evidence", `run-${new Date().toISOString().replace(/[:.]/g, "-")}-${randomUUID().slice(0,8)}`));
+const output = resolve(process.env.FINNOR_S2_EVIDENCE_DIR ?? join(repo, "verification/measurement-design/scope-evidence", `run-${new Date().toISOString().replace(/[:.]/g, "-")}-${randomUUID().slice(0,8)}`));
 await mkdir(output, {recursive:true});
 const startedAt = new Date().toISOString();
 const cases: any[] = []; const workloads: any[] = [];
-const paths = ["finnor-os/scripts/s2/run-s2-e2e.mts", "finnor-os/scripts/s2/run-s2-cold.mts", "finnor-os/scripts/s2/reference.py", "scope-2/scope-plan.md", "scope-2/scope-evidence/failure-model.md",
+const paths = ["finnor-os/scripts/s2/run-s2-e2e.mts", "finnor-os/scripts/s2/run-s2-cold.mts", "finnor-os/scripts/s2/reference.py", "verification/measurement-design/scope-plan.md", "verification/measurement-design/scope-evidence/failure-model.md",
   "finnor-os/packages/shared-types/src/experiments.ts", "finnor-os/packages/epistemic-runtime/src/experiments.ts", "finnor-os/packages/epistemic-runtime/src/experiment-numerics.ts",
   "finnor-os/packages/epistemic-runtime/src/experiment-realization.ts", "finnor-os/packages/private-equity/src/enterprise-experiments.ts", "finnor-os/apps/api/app/api/experiments/[operation]/route.ts",
   "finnor-os/packages/private-equity/src/enterprise-beliefs.ts", "finnor-os/packages/shared-types/src/enterprise-beliefs.ts", "finnor-os/packages/authority/src/index.ts", "package-lock.json", "finnor-os/package-lock.json"];
@@ -35,7 +35,7 @@ for(const name of["zod","tsx","typescript","next","pg","embedded-postgres"])vers
 const save = () => writeFile(join(output,"results.json"), JSON.stringify({schema:"finnor.s2.e2e.v1", startedAt, generatedAt:new Date().toISOString(),
   status:cases.some(c=>c.status==="FAIL")?"FAIL":"PASS_LOCAL",versions,databaseVersion,migrationCount,manifest,cases,workloads,
   evidenceBoundary:"Disposable PG and actual handlers. Supplied synthetic likelihoods/priors; unadmitted reference S4/S6/S7 telemetry; no protected receipt, real closed-loop policy, prospective enterprise or H2 validity.",
-  rerun:"See scope-2/scope-evidence/README.md"},null,2)+"\n");
+  rerun:"See verification/measurement-design/scope-evidence/README.md"},null,2)+"\n");
 async function challenge(id:string,input:any,expected:string,fn:()=>Promise<any>){const t=performance.now();try{cases.push({id,input,expected,status:"PASS",observed:await fn(),durationMs:performance.now()-t});}catch(e){cases.push({id,input,expected,status:"FAIL",observed:e instanceof Error?{message:e.message,stack:e.stack}:String(e),durationMs:performance.now()-t});}await save();}
 const tenant=randomUUID(), actor=randomUUID(), otherTenant=randomUUID(), otherActor=randomUUID(), company=randomUUID(), otherCompany=randomUUID();
 const ctx:PeMutationContext={auth:{tenantId:tenant,userId:actor,employeeId:actor,role:"owner"}};

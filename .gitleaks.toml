@@ -259,7 +259,6 @@ regexTarget = "line"
 regexes = [
   '''"finnor-os/openapi\.json": "[0-9a-f]{64}"''',
   '''"src/lib/centropy/openapi-types\.ts": "[0-9a-f]{64}"''',
-  '''"src/lib/jarvis/openapi-types\.ts": "[0-9a-f]{64}"''',
 ]
 
 # The finite checker tests membership before reading a participant continuation.

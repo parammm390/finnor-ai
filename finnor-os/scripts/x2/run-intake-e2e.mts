@@ -371,7 +371,7 @@ try {
     const directories = ["src", "public", "vendor"];
     const files = ["package.json", "package-lock.json", "next.config.mjs", "tsconfig.json", "next-env.d.ts",
       "postcss.config.js", "tailwind.config.ts", "instrumentation.ts", "instrumentation-client.ts",
-      "sentry.edge.config.ts", "sentry.server.config.ts", "AGENTS.md"];
+      "AGENTS.md"];
     for (const name of [...directories, ...files]) await cp(join(runtime, name), join(frontendDir, name), { recursive: true, dereference: false });
     for (const pin of source.files.filter(pin => directories.some(directory => pin.path.startsWith(directory + "/")) || files.includes(pin.path))) {
       assert.equal(sha(await readFile(join(frontendDir, pin.path))), pin.sha256, "COPIED_MAINTAINED_FRONTEND_BYTES_REQUIRED");

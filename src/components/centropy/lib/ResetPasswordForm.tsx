@@ -42,7 +42,7 @@ export function ResetPasswordForm() {
       const { error: resetError } = await supabaseBrowser.auth.resetPasswordForEmail(email.trim(), {
         // Keep the previously allow-listed Supabase callback during the route cutover.
         // Next redirects this compatibility URL to the canonical Centropy page.
-        redirectTo: `${window.location.origin}/jarvis/reset-password`,
+        redirectTo: `${window.location.origin}/centropy/reset-password`,
       })
       if (resetError) throw resetError
       setMessage("If that address has a Centropy account, a password-reset link is on its way.")

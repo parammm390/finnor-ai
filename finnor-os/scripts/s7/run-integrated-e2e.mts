@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os';import {resolve,join} from 'node:path';import {cr
 import EmbeddedPostgres from 'embedded-postgres';import pg from 'pg';
 import {createEconomicLedger} from './ledger-fixture.mjs';
 import {economicFixture} from './economic-fixtures.mjs';
-const out=resolve(process.env.FINNOR_S7_EVIDENCE_DIR??'../scope-7/scope-evidence/owner-'+Date.now());await mkdir(out,{recursive:true});
+const out=resolve(process.env.FINNOR_S7_EVIDENCE_DIR??'../verification/economic-attribution/scope-evidence/owner-'+Date.now());await mkdir(out,{recursive:true});
 const sourcePaths=['packages/private-equity/src/economic-store.ts','packages/private-equity/src/enterprise-economic-attribution.ts','packages/epistemic-runtime/src/economic-attribution.ts','packages/shared-types/src/economic-attribution.ts','packages/db/migrations/0156_economic_attribution.sql','packages/db/migration-head.ts','apps/api/app/api/economic-outcomes/[operation]/route.ts','scripts/s7/run-integrated-e2e.mts','scripts/s7/ledger-fixture.mts','packages/private-equity/src/enterprise-economic-assignments.ts','packages/private-equity/src/enterprise-economic-consumers.ts','packages/governed-execution/src/owner-transport.ts','packages/governed-execution/src/owner-delivery-store.ts','scripts/s7/economic-fixtures.mts'];
 const snapshot=()=>Promise.all(sourcePaths.map(async path=>({path,sha256:createHash('sha256').update(await readFile(path)).digest('hex')})));const before=await snapshot();
 const directory=await mkdtemp(join(tmpdir(),'finnor-s7-db-'));const port=await new Promise<number>(ok=>{const s=createServer();s.listen(0,'127.0.0.1',()=>{const a=s.address() as any;s.close(()=>ok(a.port));});});

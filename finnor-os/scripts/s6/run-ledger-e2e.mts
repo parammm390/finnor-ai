@@ -9,7 +9,7 @@ import { resolve, join, dirname } from 'node:path';
 import { createRequire } from 'node:module';
 import { spawn, type ChildProcess } from 'node:child_process';
 
-const output = resolve(process.env.FINNOR_S6_LEDGER_EVIDENCE_DIR ?? `../scope-6/scope-evidence/ledger-${Date.now()}`);
+const output = resolve(process.env.FINNOR_S6_LEDGER_EVIDENCE_DIR ?? `../verification/governed-execution/scope-evidence/ledger-${Date.now()}`);
 await mkdir(output,{recursive:true});
 const root = await realpath(await mkdtemp(join(tmpdir(),'finnor-ledger-e2e-')));
 const canonical = (v:any):string => v===null||typeof v!=='object'?JSON.stringify(v):Array.isArray(v)?'['+v.map(canonical).join(',')+']':'{'+Object.keys(v).sort((a,b)=>a.localeCompare(b)).map(k=>JSON.stringify(k)+':'+canonical(v[k])).join(',')+'}';

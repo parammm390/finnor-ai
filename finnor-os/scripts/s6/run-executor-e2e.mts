@@ -6,7 +6,7 @@ import {dirname,join,resolve} from 'node:path';
 import {createServer} from 'node:net';
 import {spawnSync} from 'node:child_process';
 import {launchIsolatedNodeExecutor} from '../../packages/governed-execution/src/executor.js';
-const root=await realpath(await mkdtemp(join(tmpdir(),'finnor-s6-executor-'))),output=resolve(process.env.FINNOR_S6_EXECUTOR_EVIDENCE_DIR??'../scope-6/scope-evidence/executor-local');await mkdir(dirname(output),{recursive:true});await mkdir(output);
+const root=await realpath(await mkdtemp(join(tmpdir(),'finnor-s6-executor-'))),output=resolve(process.env.FINNOR_S6_EXECUTOR_EVIDENCE_DIR??'../verification/governed-execution/scope-evidence/executor-local');await mkdir(dirname(output),{recursive:true});await mkdir(output);
 const secretPath=join(root,'protected-key'),outside=join(root,'outside-write');const sentinel=randomUUID();await writeFile(secretPath,sentinel,{mode:0o600});await writeFile(outside,'UNCHANGED');
 let connections=0;const listener=createServer(socket=>{connections++;socket.end('FORBIDDEN');});await new Promise<void>(done=>listener.listen(0,'127.0.0.1',done));const port=(listener.address() as any).port;
 const sourcePaths=['packages/governed-execution/src/executor.ts','packages/governed-execution/src/executor-linux.ts','packages/governed-execution/src/linux-node-policy.ts','packages/governed-execution/src/adapter-contract.ts','packages/governed-execution/src/protocol.ts','packages/governed-execution/native/linux-launcher.c','packages/governed-execution/native/linux-lifetime.h','scripts/r3/package-linux-jail.mjs','scripts/s6/run-executor-e2e.mts'];

@@ -179,7 +179,7 @@ export async function GET(req: Request): Promise<Response> {
       critic: criticByActionId.get(r.id) ?? null,
       eligibleApproverIds: chainEligible,
       canCurrentEmployeeApprove,
-      // jarvis-v3 P4.T1: the plugin's own simulate() prediction, normalized out of
+      // the plugin's own simulate() prediction, normalized out of
       // the raw predictedReceipt column (already present on `r` via the `...r`
       // spread above) so the Approval Cockpit reads one clean field instead of
       // reaching into simulation.predicted itself. null when no real simulate()

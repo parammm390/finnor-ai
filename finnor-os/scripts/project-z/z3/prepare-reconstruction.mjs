@@ -28,13 +28,13 @@ const canonicalProductionSource = p => /^(?:src\/|apps\/|finnor-os\/(?:packages|
   && !p.split("/").some(x => x.startsWith(".") || x === "node_modules");
 const included = names.filter(p => p && !p.split("/").some(x => x.startsWith(".") && ![".eslintrc.cjs", ".npmrc"].includes(x)
   || ["node_modules", "test-results", "playwright-report", "storage", "logs", "__pycache__"].includes(x))
-  && !/(?:\.env|\.pem$|\.key$|(?:^|\/)credentials\.(?:json|ya?ml|ini|txt|md)$|credential-ledger)/i.test(p)
+  && !/(?:\.env|\.pem$|\.key$|(?:^|\/)credentials\.(?:json|ya?ml|ini|txt|md)$|credentials?-ledger)/i.test(p)
   && (p.startsWith("src/") || p.startsWith("apps/") || p.startsWith("public/") || p.startsWith("vendor/") || p.startsWith("e2e/")
     || p.startsWith("scripts/") || p.startsWith("finnor-os/") || p.startsWith("infra/")
     || ["AGENTS.md", "THIRD_PARTY_NOTICES.md", "package.json", "package-lock.json", "next-env.d.ts",
       "next.config.mjs", "tsconfig.json", "eslint.config.mjs", "playwright.config.ts", "vitest.config.ts",
       "postcss.config.js", "tailwind.config.ts", "components.json", "instrumentation.ts", "instrumentation-client.ts",
-      "sentry.server.config.ts", "sentry.edge.config.ts", "vercel.json", ".npmrc", ".eslintrc.cjs"].includes(p)
+      "vercel.json", ".npmrc", ".eslintrc.cjs"].includes(p)
     || p === "finnor-os/.npmrc"
     || (/^docs\/centropy\/[^/]+\.(?:json|md)$/.test(p))
     || (p.startsWith("docs/centropy/evidence/") && p.includes("release-candidate-") && /(?:proof|summary)\.json$/.test(p))

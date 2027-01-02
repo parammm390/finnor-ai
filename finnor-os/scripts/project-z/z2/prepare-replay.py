@@ -139,7 +139,7 @@ def main():
     tree = out/"tree"
     tree.mkdir(parents=True)
     for path in sorted(sources):
-        assert path.name != "JARVIS-CREDENTIALS-LEDGER.md"
+        assert path.name.lower() not in ("credential-ledger.md", "jarvis-credentials-ledger.md")
         assert not str(path).startswith("docs/centropy/evidence/")
         source, target = repo/path, tree/path
         target.parent.mkdir(parents=True, exist_ok=True)

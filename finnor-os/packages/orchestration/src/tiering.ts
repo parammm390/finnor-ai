@@ -1,4 +1,4 @@
-// Risk-tiered reasoning depth (Phase 8, docs/jarvis-99-phase-7-9-execution-plan.md).
+// Risk-tiered reasoning depth (Phase 8, docs/history/phase-7-9-execution-plan.md).
 // Sibling to repair.ts — a separate single-purpose module, matching how compiler.ts
 // and repair.ts are already split. Pure, no DB access, safe to call from inside an
 // existing transaction/insert batch with zero extra round trips.

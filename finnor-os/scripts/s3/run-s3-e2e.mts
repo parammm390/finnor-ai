@@ -18,11 +18,11 @@ import { createEvidenceSource } from '@finnor/memory';
 import { POST } from '../../apps/api/app/api/interventions/[operation]/route';
 
 const repo=resolve(dirname(fileURLToPath(import.meta.url)),'../../..');
-const output=resolve(process.env.FINNOR_S3_EVIDENCE_DIR ?? join(repo,'scope-3/scope-evidence',`run-${Date.now()}-${randomUUID().slice(0,8)}`));
+const output=resolve(process.env.FINNOR_S3_EVIDENCE_DIR ?? join(repo,'verification/intervention-dynamics/scope-evidence',`run-${Date.now()}-${randomUUID().slice(0,8)}`));
 await mkdir(output,{recursive:true});
 const cases:any[]=[], workloads:any[]=[], startedAt=new Date().toISOString();
 const paths=['finnor-os/scripts/s3/run-s3-e2e.mts','finnor-os/scripts/s3/run-s3-cold.mts','finnor-os/scripts/s3/reference.py','finnor-os/scripts/s3/run-local.py','finnor-os/scripts/s3/instrument-design.json',
- 'scope-3/scope-plan.md','scope-3/scope-evidence/failure-model.md','finnor-os/packages/shared-types/src/interventions.ts',
+ 'verification/intervention-dynamics/scope-plan.md','verification/intervention-dynamics/scope-evidence/failure-model.md','finnor-os/packages/shared-types/src/interventions.ts',
  'finnor-os/packages/epistemic-runtime/src/interventions.ts','finnor-os/packages/epistemic-runtime/src/intervention-backend.ts',
  'finnor-os/packages/epistemic-runtime/src/intervention-numerics.py','finnor-os/packages/private-equity/src/enterprise-interventions.ts',
  'finnor-os/apps/api/app/api/interventions/[operation]/route.ts','finnor-os/packages/shared-types/src/experiments.ts',

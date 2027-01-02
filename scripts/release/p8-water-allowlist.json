@@ -157,11 +157,6 @@
       "reason": "Vertical runtime constant supports explicit terminal rejection and never executable registration."
     },
     {
-      "path": "finnor-os/packages/tools/src/emulators/apply-env-faults.ts",
-      "category": "deny_guard",
-      "reason": "Emulator startup refuses fault-injection configuration for retired capability names."
-    },
-    {
       "path": "finnor-os/packages/tools/src/logger.ts",
       "category": "history",
       "reason": "PII redaction retains historical field paths so immutable evidence cannot leak through logs."

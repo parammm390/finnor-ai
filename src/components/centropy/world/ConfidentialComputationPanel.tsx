@@ -30,7 +30,7 @@ export function ConfidentialComputationPanel({root,workId,onWorkCreated}:{
  root:PeWorldRootRef;workId?:string;onWorkCreated?:(workId:string)=>void
 }){
  const auth=useCentropyAuth(),requestScope=usePrivateRequestScope(JSON.stringify([root.entityType,root.entityId,workId??"new-intake"]))
- const scope=requestScope.key
+ const { key: scope, isCurrent } = requestScope
  const scopeRef=useRef(scope);scopeRef.current=scope
  const epoch=useRef(0),writing=useRef<object|null>(null)
  const [stored,setStored]=useState<{scope:string;view:View}|null>(null)
@@ -42,7 +42,7 @@ export function ConfidentialComputationPanel({root,workId,onWorkCreated}:{
  const authorizedRef=useRef(authorized);authorizedRef.current=authorized
  const current=authorized&&stored?.scope===scope?stored.view:null
  const clear=useCallback(()=>setStored(null),[])
- const active=(n:number)=>n===epoch.current&&scopeRef.current===scope&&requestScope.isCurrent(scope)
+ const active=(n:number)=>n===epoch.current&&scopeRef.current===scope&&isCurrent(scope)
   &&authorizedRef.current&&document.visibilityState==="visible"&&navigator.onLine
  const refresh=useCallback(async(n:number)=>{
   if(!authorized||!workId||document.visibilityState!=="visible"||!navigator.onLine)return
@@ -50,10 +50,10 @@ export function ConfidentialComputationPanel({root,workId,onWorkCreated}:{
   try{
    const list=z.object({computations:z.array(z.object({id,status:z.string()})).max(64)}).parse(
     await centropyPost("company-brain/confidential-list",{root,workId}))
-   if(n!==epoch.current||scopeRef.current!==expected||!requestScope.isCurrent(expected)||document.visibilityState!=="visible"||!navigator.onLine)return
+   if(n!==epoch.current||scopeRef.current!==expected||!isCurrent(expected)||document.visibilityState!=="visible"||!navigator.onLine)return
    if(!list.computations.length){clear();setNotice("No confidential computation is registered for this Work.");return}
    const view=viewSchema.parse(await centropyPost("company-brain/confidential-read",{computationId:list.computations[0]!.id}))
-   if(n!==epoch.current||scopeRef.current!==expected||!requestScope.isCurrent(expected)||document.visibilityState!=="visible"||!navigator.onLine)return
+   if(n!==epoch.current||scopeRef.current!==expected||!isCurrent(expected)||document.visibilityState!=="visible"||!navigator.onLine)return
    if(view.workId!==workId||view.root.entityId!==root.entityId||view.root.entityType!==root.entityType)throw Error("Scope changed")
    if(!view.current||Date.parse(view.validUntil)<=Date.now()){
     clear();setNotice("Current rights, input cut or original deadline could not be verified. Private output cleared.");return
@@ -64,11 +64,11 @@ export function ConfidentialComputationPanel({root,workId,onWorkCreated}:{
   }catch{
    if(n===epoch.current&&scopeRef.current===expected){clear();setNotice("Current authorized evidence is unavailable. Private output cleared.")}
   }
- },[authorized,scope,root,workId,clear])
+ },[authorized,scope,root,workId,clear,isCurrent])
  useEffect(()=>{
   epoch.current++;clear();setPublicRequest("");setPublicResult(null);setBusy(false);writing.current=null
   setOperation(workId?"plan":"intake")
- },[scope,authorized,clear])
+ },[scope,authorized,clear,workId])
  useEffect(()=>{
   if(!authorized)return
   let stopped=false,reading=false

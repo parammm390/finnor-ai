@@ -45,7 +45,7 @@ Release contract embeds orchestration in INTERACTIVE compute rather than selecti
 
 ### production-selection
 
-Exact-revision release target and final delivery check. Legacy and Virginia configurations are mutually exclusive; source certification alone is not deployment evidence.
+Exact-revision release target and final delivery check. Virginia EC2 is the only accepted target; source certification alone is not deployment evidence.
 
 - Owner: [`.github/workflows/production-release.yml#release-target`](/.github/workflows/production-release.yml) (job `release-target`)
 - Acceptance: [`.github/workflows/production-release.yml#production-delivery`](/.github/workflows/production-release.yml) (job `production-delivery`)
@@ -54,7 +54,7 @@ Exact-revision release target and final delivery check. Legacy and Virginia conf
 
 ### production-inputs
 
-Schema, migration head, and admission/release inputs. The topology provider fields still describe the gated legacy route; they do not establish the active deployment.
+Schema, migration head, and admission/release inputs. The topology provider fields still describe legacy validation inputs; they do not establish the active deployment.
 
 - Owner: [`infra/deployment/production.contract.json`](/infra/deployment/production.contract.json)
 - Acceptance: `npm run release:truth` ([`package.json`](/package.json))
@@ -67,7 +67,7 @@ Shared checks certify merged revisions; frontend and worker/API artifacts are se
 
 - Owner: [`.github/workflows/production-release.yml#post-merge-certification`](/.github/workflows/production-release.yml) (job `post-merge-certification`)
 - Acceptance: [`.github/workflows/production-release.yml#post-merge-certification`](/.github/workflows/production-release.yml) (job `post-merge-certification`)
-- Entry points: [`.github/workflows/production-release.yml#source-release-gate`](/.github/workflows/production-release.yml) (job `source-release-gate`), [`.github/workflows/production-release.yml#backend-release-gate`](/.github/workflows/production-release.yml) (job `backend-release-gate`), [`.github/workflows/production-release.yml#security-release-gate`](/.github/workflows/production-release.yml) (job `security-release-gate`), [`.github/workflows/production-release.yml#readiness-release-gate`](/.github/workflows/production-release.yml) (job `readiness-release-gate`), [`.github/workflows/production-release.yml#root-release-gate`](/.github/workflows/production-release.yml) (job `root-release-gate`), [`.github/workflows/production-release.yml#post-merge-certification`](/.github/workflows/production-release.yml) (job `post-merge-certification`), [`.github/workflows/production-release.yml#frontend-artifact`](/.github/workflows/production-release.yml) (job `frontend-artifact`), [`.github/workflows/production-release.yml#runtime-artifact`](/.github/workflows/production-release.yml) (job `runtime-artifact`), [`.github/workflows/production-release.yml#runtime-arm64-artifact`](/.github/workflows/production-release.yml) (job `runtime-arm64-artifact`), [`.github/workflows/arm64-runtime-build.yml`](/.github/workflows/arm64-runtime-build.yml), [`.github/workflows/arm64-runtime-qualification.yml`](/.github/workflows/arm64-runtime-qualification.yml), [`.github/workflows/release-readiness.yml`](/.github/workflows/release-readiness.yml), [`scripts/release/publish-runtime-image.sh`](/scripts/release/publish-runtime-image.sh)
+- Entry points: [`.github/workflows/production-release.yml#source-release-gate`](/.github/workflows/production-release.yml) (job `source-release-gate`), [`.github/workflows/production-release.yml#backend-release-gate`](/.github/workflows/production-release.yml) (job `backend-release-gate`), [`.github/workflows/production-release.yml#security-release-gate`](/.github/workflows/production-release.yml) (job `security-release-gate`), [`.github/workflows/production-release.yml#readiness-release-gate`](/.github/workflows/production-release.yml) (job `readiness-release-gate`), [`.github/workflows/production-release.yml#root-release-gate`](/.github/workflows/production-release.yml) (job `root-release-gate`), [`.github/workflows/production-release.yml#post-merge-certification`](/.github/workflows/production-release.yml) (job `post-merge-certification`), [`.github/workflows/production-release.yml#frontend-artifact`](/.github/workflows/production-release.yml) (job `frontend-artifact`), [`.github/workflows/production-release.yml#runtime-arm64-artifact`](/.github/workflows/production-release.yml) (job `runtime-arm64-artifact`), [`.github/workflows/arm64-runtime-build.yml`](/.github/workflows/arm64-runtime-build.yml), [`.github/workflows/arm64-runtime-qualification.yml`](/.github/workflows/arm64-runtime-qualification.yml), [`.github/workflows/release-readiness.yml`](/.github/workflows/release-readiness.yml), [`scripts/release/publish-runtime-image.sh`](/scripts/release/publish-runtime-image.sh)
 
 ### source-checks
 
@@ -140,7 +140,7 @@ Standalone workspace entry point; not selected as a separate deployment by produ
 
 ### supplier-canary
 
-Verifier app/auth roles deploy from the same workspace on the legacy release route.
+Verifier app and auth roles share a workspace. EC2 staging checks both origins.
 
 - Owner: [`finnor-os/apps/supplier-canary/package.json`](/finnor-os/apps/supplier-canary/package.json)
 - Acceptance: [`scripts/release/verify-supplier-canary-release.mjs`](/scripts/release/verify-supplier-canary-release.mjs)
@@ -154,15 +154,6 @@ Virginia route requires configured staging and activation, certified artifacts, 
 - Owner: [`.github/workflows/production-release.yml#ec2-deploy`](/.github/workflows/production-release.yml) (job `ec2-deploy`)
 - Acceptance: [`.github/workflows/production-release.yml#production-delivery`](/.github/workflows/production-release.yml) (job `production-delivery`)
 - Entry points: [`.github/workflows/production-release.yml#ec2-stage`](/.github/workflows/production-release.yml) (job `ec2-stage`), [`.github/workflows/production-release.yml#ec2-deploy`](/.github/workflows/production-release.yml) (job `ec2-deploy`), [`infra/aws/finnor-ec2-stage.json`](/infra/aws/finnor-ec2-stage.json), [`infra/aws/finnor-ec2-activate.json`](/infra/aws/finnor-ec2-activate.json), [`infra/aws/finnor-virginia-origin/compose.yaml`](/infra/aws/finnor-virginia-origin/compose.yaml), [`scripts/release/stage-ec2-release.mjs`](/scripts/release/stage-ec2-release.mjs), [`scripts/release/activate-ec2-release.mjs`](/scripts/release/activate-ec2-release.mjs), [`scripts/release/verify-ec2-origins.mjs`](/scripts/release/verify-ec2-origins.mjs)
-
-### production-legacy
-
-Explicit FINNOR_LEGACY_DEPLOY_ENABLED route: Vercel frontend/API and supplier canaries, plus the Fargate compute plane.
-
-- Owner: [`.github/workflows/production-release.yml#release`](/.github/workflows/production-release.yml) (job `release`)
-- Acceptance: `npm run release:preflight` ([`package.json`](/package.json))
-- Deploy targets: `frontend`, `api`
-- Entry points: [`.github/workflows/production-release.yml#release`](/.github/workflows/production-release.yml) (job `release`), [`infra/aws/finnor-production.yaml`](/infra/aws/finnor-production.yaml), [`infra/aws/finnor-model-runtime.yaml`](/infra/aws/finnor-model-runtime.yaml), [`infra/deployment/vercel-build-settings.json`](/infra/deployment/vercel-build-settings.json), [`scripts/release/deploy-production.mjs`](/scripts/release/deploy-production.mjs), [`scripts/release/deploy-aws-compute-plane.mjs`](/scripts/release/deploy-aws-compute-plane.mjs), [`scripts/release/verify-production-parity.mjs`](/scripts/release/verify-production-parity.mjs)
 
 ### production-profile
 
@@ -208,16 +199,24 @@ Manual existing-origin preparation verifies no activation; recovery is handled b
 
 ## historical
 
+### production-legacy
+
+Retired Vercel and Fargate helpers retained for contract checks. Production CI rejects these writers.
+
+- Owner: [`scripts/release/deploy-production.mjs`](/scripts/release/deploy-production.mjs)
+- Acceptance: `npm run release:preflight` ([`package.json`](/package.json))
+- Deploy targets: `frontend`, `api`
+- Entry points: [`infra/aws/finnor-production.yaml`](/infra/aws/finnor-production.yaml), [`infra/aws/finnor-model-runtime.yaml`](/infra/aws/finnor-model-runtime.yaml), [`infra/deployment/vercel-build-settings.json`](/infra/deployment/vercel-build-settings.json), [`scripts/release/deploy-production.mjs`](/scripts/release/deploy-production.mjs), [`scripts/release/deploy-aws-compute-plane.mjs`](/scripts/release/deploy-aws-compute-plane.mjs), [`scripts/release/verify-production-parity.mjs`](/scripts/release/verify-production-parity.mjs)
+
 ### historical-proof
 
 Revision-scoped evidence, not current operating guidance. Selected receipts and historical indexes are content-pinned; use existing phase-specific seals/runners for nested evidence.
 
 - Owner: [`AGENTS.md`](/AGENTS.md)
 - Acceptance: `npm run system:contracts:check` ([`package.json`](/package.json))
-- Entry points: [`finnor-os/docs/phase-status.md`](/finnor-os/docs/phase-status.md), [`finnor-os/docs/jarvis-90-execution-blueprint.md`](/finnor-os/docs/jarvis-90-execution-blueprint.md), [`finnor-os/docs/jarvis-95-certification.md`](/finnor-os/docs/jarvis-95-certification.md), [`finnor-os/docs/jarvis-99-roadmap.md`](/finnor-os/docs/jarvis-99-roadmap.md), [`docs/release/private-equity-phase4.md`](/docs/release/private-equity-phase4.md), [`docs/release/evidence`](/docs/release/evidence), [`docs/release/completed-release-2026-10-08`](/docs/release/completed-release-2026-10-08)
+- Entry points: [`finnor-os/docs/phase-status.md`](/finnor-os/docs/phase-status.md), [`finnor-os/docs/history/execution-blueprint.md`](/finnor-os/docs/history/execution-blueprint.md), [`finnor-os/docs/history/certification.md`](/finnor-os/docs/history/certification.md), [`finnor-os/docs/history/roadmap.md`](/finnor-os/docs/history/roadmap.md), [`docs/release/private-equity-phase4.md`](/docs/release/private-equity-phase4.md), [`docs/release/evidence`](/docs/release/evidence), [`docs/release/completed-release-2026-10-08`](/docs/release/completed-release-2026-10-08)
 - Receipt digests: SHA-256 pins in the registry.
 
 ## Explicit exceptions
 
-- **legacy-topology-in-shared-release-inputs** — [`infra/deployment/production.contract.json`](/infra/deployment/production.contract.json) `topology.providers`: `["vercel","vercel","aws-ecs-fargate"]` differs from `["ec2","ec2","ec2"]`. The gated legacy release and existing validators still consume these fields. Do not reinterpret them as live topology or change them without migrating their callers.
-- **alternate-vercel-console-instructions** — [`finnor-os/infra/deployment/vercel.json`](/finnor-os/infra/deployment/vercel.json) `comment`: `"Deploy apps/api and apps/console as two Vercel projects, each with Root Directory set to finnor-os/apps/api and finnor-os/apps/console respectively. Env vars per finnor-os/.env.example."` differs from `null`. This deploy instruction describes an alternate configuration, not the root frontend selected by production-release.yml. Keep until external project, consumer and recovery inventory is verified.
+- **legacy-topology-in-shared-release-inputs** — [`infra/deployment/production.contract.json`](/infra/deployment/production.contract.json) `topology.providers`: `["vercel","vercel","aws-ecs-fargate"]` differs from `["ec2","ec2","ec2"]`. Legacy validators and compatibility helpers still consume these fields. Do not reinterpret them as live topology or change them without migrating their callers.

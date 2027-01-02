@@ -24,10 +24,10 @@ tree = git(source, 'rev-parse', 'HEAD^{tree}').decode().strip()
 entries, excluded, total = [], [], 0
 
 def omit(name):
-    parts = pathlib.PurePosixPath(name).parts
-    return name == 'JARVIS-CREDENTIALS-LEDGER.md' or any(
+    path = pathlib.PurePosixPath(name)
+    return path.name.lower() in ('credential-ledger.md', 'jarvis-credentials-ledger.md') or any(
         part in ('.git', '.next', '.vercel', '.cache', '.vite', 'evidence', 'node_modules')
-        or part == '.env' or part.startswith('.env.') for part in parts)
+        or part == '.env' or part.startswith('.env.') for part in path.parts)
 
 for entry in git(source, 'ls-tree', '-r', '-l', '-z', '--full-tree', head).split(b'\0'):
     if not entry:

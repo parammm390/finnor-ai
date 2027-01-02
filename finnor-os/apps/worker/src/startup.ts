@@ -2,7 +2,6 @@ import { channel } from "node:diagnostics_channel";
 import { getPool } from "../../../packages/db/pool";
 import { parseWorkloadClass, type WorkloadClass } from "../../../packages/db/compute-contract";
 import { getBoundedWorkerLogger, getLogger } from "@finnor/tools/logger";
-import { applyEmulatorFaultsFromEnv } from "../../../packages/tools/src/emulators/apply-env-faults";
 import { ensureSecretsLoaded } from "../../../packages/security/src/secrets";
 import { initializeWorkerTaskIdentity } from "./task-identity";
 import { installWorkerDrainSignals } from "./drain-signals";
@@ -48,11 +47,5 @@ export async function prepareWorker(drainHeavy: boolean): Promise<WorkerStartup>
   const controller = new AbortController();
   installWorkerDrainSignals(controller);
   const log = drainHeavy ? await getBoundedWorkerLogger() : getLogger();
-  // A3.T4: EMULATOR_FAULTS=<capability>:<mode>,... — never set in production;
-  // local/CI chaos runs opt in explicitly.
-  const faultedCapabilities = applyEmulatorFaultsFromEnv();
-  if (faultedCapabilities.length > 0) {
-    log.warn({ event: "emulator_faults_applied", capabilities: faultedCapabilities }, "[worker] EMULATOR_FAULTS applied — emulators are adversarial");
-  }
   return { workloadClass, log, controller };
 }

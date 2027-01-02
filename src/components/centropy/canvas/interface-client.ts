@@ -1,5 +1,5 @@
 import {z} from 'zod'
-import {centropyPost as jarvisPost} from '@/components/centropy/lib/api'
+import {centropyPost} from '@/components/centropy/lib/api'
 const root=z.object({entityType:z.string(),entityId:z.string().uuid()}).strict()
 const ref=z.object({owner:z.enum(['P5','S8']),id:z.string(),version:z.string(),contentDigest:z.string().regex(/^[a-f0-9]{64}$/)}).strict()
 export const InterfaceOperationSchema=z.object({
@@ -23,10 +23,10 @@ export type CurrentInterface=z.infer<typeof CurrentInterfaceSchema>
 const projection=z.object({schema:z.literal('finnor.p5.work-projection.v1'),workId:z.string().uuid(),acquisitions:z.array(CurrentInterfaceSchema).max(4),
  protectedExecution:z.literal(false)}).passthrough()
 export async function readInterfaceProjection(expectedRoot:z.infer<typeof root>,workId:string){
- const data=projection.parse(await jarvisPost('company-brain/interface-projection',{root:expectedRoot,workId}))
+ const data=projection.parse(await centropyPost('company-brain/interface-projection',{root:expectedRoot,workId}))
  if(data.workId!==workId||data.acquisitions.some(r=>r.workId!==workId||r.root.entityId!==expectedRoot.entityId||r.root.entityType!==expectedRoot.entityType))throw Error('Interface belongs to another Work or source.')
  return data
 }
 export async function downloadInterfaceModule(id:string,kind:'ADAPTER'|'OBSERVER'){
- return z.object({module:moduleCodec,admission:ref.nullable(),protectedExecution:z.literal(false)}).strict().parse(await jarvisPost('company-brain/interface-module',{acquisitionId:id,kind}))
+ return z.object({module:moduleCodec,admission:ref.nullable(),protectedExecution:z.literal(false)}).strict().parse(await centropyPost('company-brain/interface-module',{acquisitionId:id,kind}))
 }

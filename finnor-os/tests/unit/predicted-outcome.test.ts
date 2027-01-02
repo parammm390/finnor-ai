@@ -1,4 +1,4 @@
-// jarvis-v3 P4.T1 — pure-function coverage for extractPredicted, the shared
+// Pure-function coverage for extractPredicted, the shared
 // normalizer GET /api/actions/pending and GET /api/receipts/[id] both use to
 // surface a plugin's real simulate() prediction. No DB needed (BLOCKER B-1's
 // established posture, backend side): this is a pure projection over whatever

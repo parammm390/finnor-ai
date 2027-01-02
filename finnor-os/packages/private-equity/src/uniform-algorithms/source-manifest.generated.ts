@@ -160,7 +160,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-paths.ts",
-      "sha256": "1c592d0598f3036465ac2b2bb550e14abc83fc7ce2127722b8db9ac59f6ccca0"
+      "sha256": "418aecfcc32662481dec50b726b855eefb41e00af0ebfb9e7d344c0285462d1a"
     },
     {
       "path": "finnor-os/packages/private-equity/src/uniform-algorithms/source-cut.ts",
@@ -256,7 +256,7 @@ export default {
     },
     {
       "path": "finnor-os/scripts/postx/y5/reconstruct-source.py",
-      "sha256": "b4e8d9d63909e80460e8e206ba88b6fbd869f3572bb2178e5d37d898bece6e79"
+      "sha256": "bc1b2bc4ac968fdf4b42bc43b4ed91c70515a0cf06efaf2f74653b95964822d1"
     },
     {
       "path": "finnor-os/scripts/postx/y5/verify-total-owner.mts",
@@ -284,7 +284,7 @@ export default {
     },
     {
       "path": "scripts/centropy/generate-openapi-client.mjs",
-      "sha256": "b7aa0cd37a59adc6c78f9850fcb4ef561da8468d9720bb84b0334283be0af6fc"
+      "sha256": "d0b91da01e76e1a9347085fa1c8a98057a6e0dd994da295779b626bcd31eb7cf"
     },
     {
       "path": "scripts/centropy/audit-capability-coverage.mjs",
@@ -295,20 +295,16 @@ export default {
       "sha256": "b2ae870ae4e304cceae8fee28a61e9fafad1e86eb2bdee4534f7df690c15e8b2"
     },
     {
-      "path": "src/lib/jarvis/openapi-types.ts",
-      "sha256": "b2ae870ae4e304cceae8fee28a61e9fafad1e86eb2bdee4534f7df690c15e8b2"
-    },
-    {
       "path": "src/lib/centropy/capability-manifest.generated.json",
       "sha256": "a78edea3f553431df2df3176c14a9bc72715937c10abcef83a22653272c9d48f"
     },
     {
       "path": "docs/centropy/capability-coverage.json",
-      "sha256": "286aa87938adf07a54d67bc336acc34f1b3854748fe13d67fa2f9f3a2ce5e24a"
+      "sha256": "9d1efa05c4dcefb05a29ea5121d540ec42abc1104df121ef0c7288ad6af9a12e"
     },
     {
       "path": "finnor-os/scripts/postx/y5/build-installed.mjs",
-      "sha256": "ab8929303eb02ed8d0fb0d4b4575125bcbc71a49bbe29c1a3ba9e17ca0651d59"
+      "sha256": "0eac79221894f4143ea09492cf39a91c325d9ad299cace9f69e55c07d4f8c26a"
     },
     {
       "path": "finnor-os/scripts/postx/y5/clone-paths.py",
@@ -368,7 +364,7 @@ export default {
     },
     {
       "path": "package-lock.json",
-      "sha256": "4d7429d6988d75175ca13ff7233fa1da7b94c61f7bdea9d84da00051dbe31e5d"
+      "sha256": "fcefcf3f401323d7b2ee1b8dee921094c6895b8b214e489b9566d72ce8ba3680"
     },
     {
       "path": "finnor-os/apps/api/app/api/interventions/[operation]/route.ts",
@@ -812,7 +808,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/db/columns.ts",
-      "sha256": "cb74503901a91cac095d12699a74534032ad30b2a238fd1eb0860d3d985d9f28"
+      "sha256": "27d6f9c722e930192e4d06928713e99df8be9cb6c0afbea9042ab1aff02f8acd"
     },
     {
       "path": "finnor-os/packages/db/compute-control.ts",
@@ -868,7 +864,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/db/schema.ts",
-      "sha256": "411c5307196efe057ff5bd13dd77be7f0f55661134dd8cd45e238a6d614c100c"
+      "sha256": "e098df1d78574747013742a8cef58c4903f14d759e3c0bcc4fb5177e98f851ee"
     },
     {
       "path": "finnor-os/packages/document-ir/src/index.ts",
@@ -1440,7 +1436,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/index.ts",
-      "sha256": "34bcd5482728cc1d563c2ba8ab3fd2a007918edc7043177307d89146f28e1d0f"
+      "sha256": "801e9cb4c1228dfdbf42a7c41b9a5167bd32aa3ac7a2d8241910ec93ea2e8b13"
     },
     {
       "path": "finnor-os/packages/orchestration/src/instruction-routing.ts",
@@ -1448,7 +1444,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/instruction-trace.ts",
-      "sha256": "c2f544e18fc914d4a863190f140d35f6099767c3313f335775e9ef1c394f2f48"
+      "sha256": "f228cc424c79c56611f8fb6cc5ec32a6e457c150988522012c8af7daa5389748"
     },
     {
       "path": "finnor-os/packages/orchestration/src/interaction-context.ts",
@@ -1564,7 +1560,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/tiering.ts",
-      "sha256": "c34847a83ab262575f55584e5948066a622780e1239b41200e938481f7caf4ee"
+      "sha256": "5519102881146b3f5405ebeacdefdde8829ec0efa4e62bbf2d8ce36db0d7653f"
     },
     {
       "path": "finnor-os/packages/orchestration/src/voice.ts",
@@ -1604,7 +1600,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/policy-schema/src/index.ts",
-      "sha256": "12b10b5ebb3ff2df0ebfb10c7561d3c428f0ac23dad5078ffc60ca792c8aaa4b"
+      "sha256": "a1782f60225a19f024030ae7525afad9fa207e54e6dce3ea183c821b62eed036"
     },
     {
       "path": "finnor-os/packages/presentation-ir/src/index.ts",
@@ -2308,7 +2304,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/enterprise-applications/source-manifest.generated.ts",
-      "sha256": "3548b824b45884bb9ab066898c1a5c91598004f48f7cbb3f7fa0e11458bab794"
+      "sha256": "39ce7ce461c4495f17666e6e845b177a0f275e3d0615833e1d565b95fe1dc66c"
     },
     {
       "path": "finnor-os/packages/private-equity/src/enterprise-applications/source-paths.ts",
@@ -2752,7 +2748,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/policy-learning/source-manifest.generated.ts",
-      "sha256": "3f1225572e982287a2361d0d45033f87e84c90d4d7e1725dd613953cc1326fdf"
+      "sha256": "83ac1559d83e81e0480d139133f7d8fece3a9638428659d3f408d76d9911fc12"
     },
     {
       "path": "finnor-os/packages/private-equity/src/policy-learning/source-paths.ts",
@@ -3172,7 +3168,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/private-equity/src/system-identification/source-manifest.generated.ts",
-      "sha256": "7cd4db418de4fe27c6fa33d2f361063733cc441e29041efbb67f8f473f1a0b42"
+      "sha256": "8089d7cd0b013d695adf71318e636d08c7d6bb3fcfaf7d007065214d172e2ddc"
     },
     {
       "path": "finnor-os/packages/private-equity/src/system-identification/source-paths.ts",
@@ -3559,14 +3555,6 @@ export default {
       "sha256": "b8505084d97619c4b778d58416929522f3318d6d292abca4f0261cbf1f4e1945"
     },
     {
-      "path": "finnor-os/packages/tools/src/emulators/apply-env-faults.ts",
-      "sha256": "0eacf1367e109ddb2b2c3cda00649449f0a49d4a91fc6886196d11aecee5f43b"
-    },
-    {
-      "path": "finnor-os/packages/tools/src/emulators/fault-injection.ts",
-      "sha256": "9d5026e6bfbd09321e3ce9d7977d2ebedf21cdd25c45ed14c864881be922fd58"
-    },
-    {
       "path": "finnor-os/packages/tools/src/errors.ts",
       "sha256": "2f247751ea3773b1d54ef4858d59ed5eebb753aa42b35b30c91cc24239e1408b"
     },
@@ -3596,7 +3584,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/tools/src/index.ts",
-      "sha256": "f0cb00968fc98ba3ac29e4062e434eed21d2e9a99fedfdbf13052d8e375f2db0"
+      "sha256": "9afd1ee2b0ebf3850c447c105ac3fabe5957742be05d4e41ccfb6c83eed93c67"
     },
     {
       "path": "finnor-os/packages/tools/src/langfuse.ts",
@@ -3780,7 +3768,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/workflow-runtime/src/index.ts",
-      "sha256": "4ab1682970ab9768ef731894cee8d14a8f225c7e87fc085de5bac0ca5f1fe049"
+      "sha256": "5704cee5408e7e36ed0ea770a609120a2087a7e0bf05b649c4e694b3bc792323"
     },
     {
       "path": "finnor-os/packages/workflow-runtime/src/inspection.ts",
@@ -3920,7 +3908,7 @@ export default {
     },
     {
       "path": "src/components/centropy/canvas/BranchRehearsalPanel.tsx",
-      "sha256": "e6120a7c0eae1c9ddb6feff921b14b3b57bc2990e5ac49803f93534edc8168fe"
+      "sha256": "09d83f9dce6eec9b94173485d682ebb17c9b7b4c41f966da48dc108fb9dc0fec"
     },
     {
       "path": "src/components/centropy/canvas/CanvasInstrument.tsx",
@@ -3936,7 +3924,7 @@ export default {
     },
     {
       "path": "src/components/centropy/canvas/CapitalProgramPanel.tsx",
-      "sha256": "fd57e0ac050bf8f58863df37c47d3488ed49c7825c5015479d8dffdba8d4cc7f"
+      "sha256": "43a9d46e2bea2c9e4c04ea78200d75cd16d1dea499074391fb540c757f97479c"
     },
     {
       "path": "src/components/centropy/canvas/CoalitionProgrammeReview.tsx",
@@ -3944,7 +3932,7 @@ export default {
     },
     {
       "path": "src/components/centropy/canvas/ComputeSearchPanel.tsx",
-      "sha256": "245533f5e3f5e80b459c05cd50704b06e49a997ca99e67ace66f685be2bebf1d"
+      "sha256": "6796baf4e2687a9c7d6ebcf6d7a603d35f87a36e0b2ba71a14cf9f0995ff4c14"
     },
     {
       "path": "src/components/centropy/canvas/ContinuationPanel.tsx",
@@ -3952,19 +3940,19 @@ export default {
     },
     {
       "path": "src/components/centropy/canvas/CounterexamplePanel.tsx",
-      "sha256": "9a506dae9cb682387d67c6aa3109470c1604bc99062df7ff652d6cf460f65876"
+      "sha256": "448b6c0bc87b7df897d38da5548f0911ad5aba2e37e7681c5629c437ede54c9a"
     },
     {
       "path": "src/components/centropy/canvas/DecisionAtlasReview.tsx",
-      "sha256": "b7935f41499a3d0ed9d8ee813969a2812e042710c680c6e8f15793b4aa614c56"
+      "sha256": "cb32979167472e928a0d9e5bb40c6093adda48b599c0705b103fc3a7b31a98f7"
     },
     {
       "path": "src/components/centropy/canvas/DecisionSlicePanel.tsx",
-      "sha256": "42e77e29864e5fd7e751c7dd3e74d251c6c249751a7b3bd1d52abd77541ac0ca"
+      "sha256": "de2800bb2959c4d9dce9ce27a1eaa30cd1e8c086659a93573043138836735ef8"
     },
     {
       "path": "src/components/centropy/canvas/DeliberationPanel.tsx",
-      "sha256": "d2eeaf162bbc837782d4ee5ae548b4104010d379a6dd52cf6beaa6543e6967b6"
+      "sha256": "a1437477ad06531b3f368e1e7278c6f57fc160f0ba48b9430d40faf4dafc2cd9"
     },
     {
       "path": "src/components/centropy/canvas/DocumentCapabilityDesk.tsx",
@@ -3980,7 +3968,7 @@ export default {
     },
     {
       "path": "src/components/centropy/canvas/EvidenceWorkbench.tsx",
-      "sha256": "06a2577197f62c9ebcbf4b16572d508aca9681e3bba35402973fd5cb2f6e6626"
+      "sha256": "1c93542c513d01034a099c2e521c0806581bbe2ba95473c8c6d6b5de5d674449"
     },
     {
       "path": "src/components/centropy/canvas/ExactControlReview.tsx",
@@ -4012,7 +4000,7 @@ export default {
     },
     {
       "path": "src/components/centropy/canvas/InterfaceSynthesisPanel.tsx",
-      "sha256": "fb51804c1df9d9b8d81bcdf35cb032166eabb9b21ac750821441e75430b3cd96"
+      "sha256": "ce7539613023c369199033cb41e041a816505e94a9048a6b7694cc46647d428d"
     },
     {
       "path": "src/components/centropy/canvas/LearnedPolicyPanel.tsx",
@@ -4024,7 +4012,7 @@ export default {
     },
     {
       "path": "src/components/centropy/canvas/OriginalChallengePanel.tsx",
-      "sha256": "8b11a751a0dcbaf390007439c38611f4ec1fe3b521e70e268966f436450112bf"
+      "sha256": "7e395326e7ac45b9d992888de190230a54ab513367f85854d187dee9ca19a46f"
     },
     {
       "path": "src/components/centropy/canvas/PlannerCandidateReview.tsx",
@@ -4040,7 +4028,7 @@ export default {
     },
     {
       "path": "src/components/centropy/canvas/ProgramSynthesisPanel.tsx",
-      "sha256": "e31d54a4872733f5ce5f9f054987ca04f28b5aed5be4ca0077a825be134c59d7"
+      "sha256": "b4df9ba15b1fb1b2d044877fe4b7c881be1701fd062f66124cdeb77dddfbfe69"
     },
     {
       "path": "src/components/centropy/canvas/ResearchCapabilityDesk.tsx",
@@ -4052,7 +4040,7 @@ export default {
     },
     {
       "path": "src/components/centropy/canvas/UnderwritingScenarioLab.tsx",
-      "sha256": "967858ebb5644adf994171b46d84e1e8891b257094e7d0558fdf3a6a15c502f7"
+      "sha256": "60594aaa906ba0720b5109820a83ba7e164a2c7ec7e8011bde5856ccb3dd0791"
     },
     {
       "path": "src/components/centropy/canvas/UnderwritingSensitivityLab.tsx",
@@ -4132,7 +4120,7 @@ export default {
     },
     {
       "path": "src/components/centropy/canvas/interface-client.ts",
-      "sha256": "f2fdeac7745ee43a9093e2365182fce9fd6d7a8cd9c316b82328693c936fd2a4"
+      "sha256": "060c056004504649ed1db1511a9adc3112ad8ce346c0cd02671bfaf1ca47b79f"
     },
     {
       "path": "src/components/centropy/canvas/original-challenge-view.ts",
@@ -4332,7 +4320,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/epistemic-runtime/src/allocation-solver.py",
-      "sha256": "b5ac17c1f6814f821b00a19226f6ce2680f19053a7d44d4d5cba6bb1817c3847"
+      "sha256": "cb9a0deef84d0fae6755bf4efae48ac7aae8b2b6684a87932393561cdcc646a4"
     },
     {
       "path": "finnor-os/packages/epistemic-runtime/src/allocation-verifier-worker.mjs",
@@ -4576,11 +4564,11 @@ export default {
     },
     {
       "path": "next.config.mjs",
-      "sha256": "116b9d9c4589ab95e439ad6f35bb22b5264d1eae0fa721357b012c969f84d01b"
+      "sha256": "b22262e293295ff139b57821573a235091e9d01b1d565b754e4807e256d8d59a"
     },
     {
       "path": "package.json",
-      "sha256": "ba10d35a1a5bc5af424af00375d2e9ce816a4ad8230d431c80e1e0c35e9810ea"
+      "sha256": "064af64d71948188a2b0fdaa7243e4d11dbfd23edde807a0f1a4d9b47c229383"
     },
     {
       "path": "scope-frontier5/x1-institutional-programme-compiler/profile.json",
@@ -4744,7 +4732,7 @@ export default {
     },
     {
       "path": "src/components/centropy/world/ConfidentialComputationPanel.tsx",
-      "sha256": "5c167d820413119387abcc80427b3bb7368fbfa4e5c0097f53f062679826f196"
+      "sha256": "eac7c7cff2fe293402f2addec5b9b1b6bd28c81949d7c949d1c210a33801a586"
     },
     {
       "path": "src/components/centropy/world/WorldExplorer.tsx",
@@ -6048,7 +6036,7 @@ export default {
     },
     {
       "path": "src/components/centropy/world/InstitutionCompositionPanel.tsx",
-      "sha256": "d0f477e20e19d826a5c3e1ce2232ee1672a40b6b76fbc9d0415b22114967a88c"
+      "sha256": "54a8bc1b45f23f74463cef8372c6ef02ead4d84448aa6bf088df906ed69a2902"
     },
     {
       "path": "src/components/centropy/world/ViabilityPanel.tsx",
@@ -6668,7 +6656,7 @@ export default {
     },
     {
       "path": "finnor-os/apps/worker/src/startup.ts",
-      "sha256": "5b6835048c3e3cdb9370bbdacc3ec6181a7bfb11432b74f25b647105f9f48280"
+      "sha256": "6d3f6283484be1be0e5d4be3c387be614f8642a1cde509e9ea530363cd935c88"
     },
     {
       "path": "finnor-os/apps/worker/src/task-identity.ts",
@@ -7151,5 +7139,5 @@ export default {
       "sha256": "fbeda26fbc1afb204e858cb51bec426a57a62f56e1f97c44d1523b22524096ae"
     }
   ],
-  "sourceDigest": "fd0c00cdcec6867fca862b0000c65b7892fd7708c334d79eb73a9d5748fafcf5"
+  "sourceDigest": "70d4f4a46113ad21f0ab6ea6e2cdc4e4b96e465f3ed20d9219188323dcee5667"
 } as const;

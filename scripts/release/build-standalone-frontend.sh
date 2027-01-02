@@ -19,6 +19,7 @@ if [[ "${GITHUB_SHA:-$commit_sha}" != "$commit_sha" ]]; then
   exit 1
 fi
 
+export NEXT_PUBLIC_FINNOR_COMMIT_SHA="$commit_sha"
 export FINNOR_BUILD_ID="finnor-${commit_sha:0:12}"
 FINNOR_FRONTEND_STANDALONE=1 NEXT_TELEMETRY_DISABLED=1 npm run build
 

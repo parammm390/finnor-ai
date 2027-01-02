@@ -6,7 +6,7 @@ import {mkdir,writeFile,readFile} from 'node:fs/promises';
 import {resolve,join} from 'node:path';
 import {createHash} from 'node:crypto';
 import {ECONOMIC_COST_CATEGORIES} from '../../packages/shared-types/src/economic-attribution';
-const output=resolve(process.env.FINNOR_S7_EVIDENCE_DIR??'../scope-7/scope-evidence/statistical-'+Date.now());await mkdir(output,{recursive:true});
+const output=resolve(process.env.FINNOR_S7_EVIDENCE_DIR??'../verification/economic-attribution/scope-evidence/statistical-'+Date.now());await mkdir(output,{recursive:true});
 const sources=['packages/epistemic-runtime/src/economic-attribution.ts','packages/shared-types/src/economic-attribution.ts','scripts/s7/run-statistical-e2e.mts','scripts/s7/economic-fixtures.mts'];
 const snapshots=()=>Promise.all(sources.map(async path=>({path,sha256:createHash('sha256').update(await readFile(path)).digest('hex')})));
 const before=await snapshots();const runtime=await import('../../packages/epistemic-runtime/src/economic-attribution');

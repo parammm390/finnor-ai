@@ -128,7 +128,7 @@ export default {
     },
     {
       "path": "finnor-os/apps/worker/src/startup.ts",
-      "sha256": "5b6835048c3e3cdb9370bbdacc3ec6181a7bfb11432b74f25b647105f9f48280"
+      "sha256": "6d3f6283484be1be0e5d4be3c387be614f8642a1cde509e9ea530363cd935c88"
     },
     {
       "path": "finnor-os/apps/worker/src/task-identity.ts",
@@ -244,7 +244,7 @@ export default {
     },
     {
       "path": "package-lock.json",
-      "sha256": "4d7429d6988d75175ca13ff7233fa1da7b94c61f7bdea9d84da00051dbe31e5d"
+      "sha256": "fcefcf3f401323d7b2ee1b8dee921094c6895b8b214e489b9566d72ce8ba3680"
     },
     {
       "path": "finnor-os/scripts/x3/stamp-source.mts",

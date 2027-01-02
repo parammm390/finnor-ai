@@ -310,7 +310,7 @@ def main():
             owned.update({str(p.relative_to(repo)):sha(p.read_bytes()) for p in sorted(directory.iterdir())
                           if p.is_file() and p.suffix in (".ts",".py",".mjs",".json",".md")})
     generated = [
-        "finnor-os/openapi.json", "src/lib/centropy/openapi-types.ts", "src/lib/jarvis/openapi-types.ts",
+        "finnor-os/openapi.json", "src/lib/centropy/openapi-types.ts",
         "src/lib/centropy/capability-manifest.generated.json", "src/lib/centropy/human-forms.generated.json",
         "docs/centropy/capability-coverage.json",
     ]

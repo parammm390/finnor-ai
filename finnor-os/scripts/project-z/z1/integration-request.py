@@ -16,7 +16,6 @@ GENERATED = (
     "finnor-os/openapi.json",
     "src/lib/centropy/capability-manifest.generated.json",
     "src/lib/centropy/openapi-types.ts",
-    "src/lib/jarvis/openapi-types.ts",
     "src/lib/centropy/human-forms.generated.json",
     "docs/centropy/capability-coverage.json",
     "finnor-os/packages/private-equity/src/enterprise-applications/source-manifest.generated.ts",

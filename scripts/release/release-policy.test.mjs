@@ -157,97 +157,24 @@ test("existing-host preparation and recovery are default-off on canonical main",
   assert.match(workflow, /^  release-target:\n    name: [^\n]+\n    if: \$\{\{ github\.ref == 'refs\/heads\/main' \}\}$/m)
 })
 
-test("active release workflow uses the governed four-class AWS compute cutover", () => {
+test("active release workflow publishes only the certified EC2 artifacts", () => {
   const workflow = readFileSync(new URL("../../.github/workflows/production-release.yml", import.meta.url), "utf8")
   assert.doesNotMatch(workflow, /azure\/login|AZURE_|deploy-azure|RunCommand|cloudapp\.azure/i)
   assert.ok(requireReleaseActionPin(workflow, "aws-actions/configure-aws-credentials") >= 0)
-  const smoke = readFileSync(new URL("./smoke-worker-image.sh", import.meta.url), "utf8")
-  assert.match(workflow, /bash scripts\/release\/smoke-worker-image\.sh/)
-  assert.match(smoke, /docker build/)
-  assert.match(workflow, /docker push/)
-  assert.match(workflow, /deploy-aws-compute-plane\.mjs/)
-  const computeSessionPolicy = workflow.match(/- name: Authenticate exact AWS project with GitHub OIDC for ECS[\s\S]*?inline-session-policy: >-\s*([^\n]+)/)?.[1]
-  assert.ok(computeSessionPolicy, "compute deployment must use a scoped AWS session")
-  assert.ok(computeSessionPolicy.length <= 2048, "the inline STS session policy must fit AWS's 2,048-character limit")
-  const computePolicy = JSON.parse(computeSessionPolicy)
-  const computeStatements = computePolicy.Statement
-  const computeActions = computeStatements.flatMap((statement) => Array.isArray(statement.Action) ? statement.Action : [statement.Action])
-  assert.ok(computeActions.length > 0)
-  assert.ok(computeActions.every((action) => typeof action === "string" && !action.endsWith(":*")), "the deploy session must enumerate every AWS action")
-  for (const statement of computeStatements.filter((entry) => entry.Resource === "*")) {
-    const actions = Array.isArray(statement.Action) ? statement.Action : [statement.Action]
-    if (actions.length === 1 && actions[0] === "ecs:DeregisterTaskDefinition") {
-      assert.deepEqual(statement.Condition, { StringEquals: { "aws:CalledViaFirst": "cloudformation.amazonaws.com", "aws:CalledViaLast": "cloudformation.amazonaws.com" } }, "unscopable task cleanup is allowed only through CloudFormation")
-      continue
-    }
-    assert.ok(actions.every((action) => action === "ecr:GetAuthorizationToken" || /:(?:Describe|List)[A-Za-z]+$/.test(action)), `wildcard resource is restricted to read-only discovery actions: ${actions.join(", ")}`)
-  }
-  const computeResources = computeStatements.flatMap((statement) => Array.isArray(statement.Resource) ? statement.Resource : [statement.Resource])
-  assert.ok(computeResources.some((resource) => resource?.endsWith(":stack/finnor-production/*")), "CloudFormation is restricted to the production stack")
-  assert.match(JSON.stringify(computePolicy), /"ecs:cluster":"arn:aws:ecs:us-east-1:147192460071:cluster\/finnor-production"/, "task listing is restricted to the production cluster")
-  assert.ok(computeResources.includes("arn:aws:ecs:us-east-1:147192460071:*finnor-*"), "compact session retains the exact ECS project, Region and FINNOR namespace; exact resource-type/cluster restrictions remain in the base role")
-  const historicalRolePolicy = JSON.parse(readFileSync(new URL("../../docs/release/evidence/ci-process-repair-2026-10-16/cfn-dependency-read-role-policy.json", import.meta.url), "utf8"))
-  const scopedEcsResources = new Set([
-    "arn:aws:ecs:us-east-1:601804670058:service/finnor-production/finnor-*",
-    "arn:aws:ecs:us-east-1:601804670058:task-definition/finnor-*:*",
-    "arn:aws:ecs:us-east-1:601804670058:service-deployment/finnor-production/finnor-*/*",
-    "arn:aws:ecs:us-east-1:601804670058:task/finnor-production/*",
-  ])
-  for (const entry of historicalRolePolicy.Statement) {
-    const writes = [entry.Action].flat().filter(action => action.startsWith("ecs:") && !/:(?:Describe|List)/.test(action))
-    if (!writes.length || writes.every(action => action === "ecs:DeregisterTaskDefinition")) continue
-    assert.ok([entry.Resource].flat().every(resource => scopedEcsResources.has(resource)), "the base role keeps every ECS write in the original exact cluster/resource-type scopes")
-  }
-  assert.ok(!computeActions.some(action => action.startsWith("ecr:") && !action.startsWith("ecr:Describe")), "the compute session must not publish or mutate ECR")
-  for (const action of ["ec2:DescribeSubnets", "ec2:DescribeVpcs", "ec2:DescribeSecurityGroups", "ecs:DescribeClusters", "ecr:DescribeRepositories", "elasticloadbalancing:DescribeTargetGroupAttributes", "elasticloadbalancing:DescribeLoadBalancers", "elasticloadbalancing:DescribeLoadBalancerAttributes", "elasticloadbalancing:DescribeCapacityReservation", "elasticloadbalancing:DescribeTags"]) {
-    assert.ok(computeActions.includes(action), `CloudFormation dependency read closure must include ${action}`)
-  }
-  const iamActions = computeActions.filter((action) => action.startsWith("iam:"))
-  assert.ok(iamActions.every((action) => action === "iam:PassRole" || action === "iam:GetRole"), "the deployment session can only look up/pass ECS task roles, not mutate IAM")
-  assert.ok(computeStatements.filter(entry => [entry.Action].flat().includes("iam:GetRole")).every(entry => [entry.Resource].flat().includes("arn:aws:iam::147192460071:role/finnor-*")), "role lookup intersects the exact approved base-policy task and deployment metadata roles; PassRole remains separate")
-  const changeRead = computeStatements.find(entry => [entry.Action].flat().includes("cloudformation:DescribeChangeSet"))
-  assert.ok(changeRead && !changeRead.Condition && [changeRead.Resource].flat().includes("arn:aws:cloudformation:us-east-1:147192460071:stack/finnor-production/*"), "change-set inspection is an independently stack-scoped read")
-  for (const action of ["cloudformation:CreateChangeSet", "cloudformation:ExecuteChangeSet"]) {
-    const entry = computeStatements.find(statement => [statement.Action].flat().includes(action))
-    assert.deepEqual(entry.Condition, { StringLike: { "cloudformation:ChangeSetName": ["finnor-compute-*", "arn:aws:cloudformation:us-east-1:147192460071:changeSet/finnor-compute-*/*"] } })
-    assert.equal(entry.Resource, "arn:aws:cloudformation:us-east-1:147192460071:stack/finnor-production/*")
-  }
-  const ecrSessionPolicy = workflow.match(/- name: Authenticate exact AWS project with GitHub OIDC for ECR[\s\S]*?inline-session-policy: >-\s*([^\n]+)/)?.[1]
-  assert.ok(ecrSessionPolicy, "worker image publication must use a scoped AWS session")
-  const ecrPolicy = JSON.parse(ecrSessionPolicy)
-  assert.ok(ecrSessionPolicy.length <= 2048)
-  assert.ok(ecrPolicy.Statement.some((statement) => statement.Action === "ecr:GetAuthorizationToken" && statement.Resource === "*"))
-  assert.ok(ecrPolicy.Statement.some((statement) => Array.isArray(statement.Action) && statement.Action.includes("ecr:PutImage") && statement.Resource === "arn:aws:ecr:us-east-1:147192460071:repository/finnor-worker"))
-  const computeTemplate = readFileSync(new URL("../../infra/aws/finnor-production.yaml", import.meta.url), "utf8")
-  assert.match(computeTemplate, /Sid: LogGroupLookup, Effect: Allow, Action: logs:DescribeLogGroups, Resource: '\*'/)
-  assert.match(computeTemplate, /Sid: ComputeScalingTags[\s\S]{0,240}application-autoscaling:TagResource[\s\S]{0,120}application-autoscaling:UntagResource[\s\S]{0,180}scalable-target\/\*/)
-  for (const path of ["preflight-production.mjs", "deploy-aws-compute-plane.mjs"]) {
-    const source = readFileSync(new URL(path, import.meta.url), "utf8")
-    assert.match(source, /UPDATE_ROLLBACK_COMPLETE/, `${path} must accept a stable stack after a governed rollback`)
-  }
-  const deployStage = workflow.match(/deploy_stage\(\) \{([\s\S]*?)\n          \}/)?.[1]
-  assert.ok(deployStage, "production workflow must define the compute deploy stage")
-  for (const argument of ["preflight-evidence", "database-env", "image-digest"]) {
-    assert.match(deployStage, new RegExp(`--${argument}=\\"\\$FINNOR_[A-Z_]+\\"`))
-  }
+  const builder = readFileSync(new URL("../../.github/workflows/arm64-runtime-build.yml", import.meta.url), "utf8")
+  assert.match(builder, /bash scripts\/release\/smoke-worker-image\.sh/)
+  assert.match(workflowJob(workflow, "runtime-arm64-artifact"), /publish: true/)
+  assert.match(workflowJob(workflow, "ec2-stage"), /ec2-suppliers\.mjs/)
+  assert.doesNotMatch(workflow, /VERCEL_|deploy-aws-compute-plane\.mjs|deploy-production\.mjs/)
   assert.doesNotMatch(workflow, /deploy-aws-worker\.mjs/)
   const readinessWorkflow = readFileSync(new URL("../../.github/workflows/release-readiness.yml", import.meta.url), "utf8")
   assert.match(workflow, /uses: \.\/\.github\/workflows\/release-readiness\.yml/)
   assert.match(readinessWorkflow, /release:scope4-digital-twin\b/)
   assert.match(readinessWorkflow, /release:scope5-epistemic-impact\b/)
-  const legacy = workflowJob(workflow, "release")
-  assert.match(legacy, /deploy-production\.mjs supplierCanaryApp/)
-  assert.match(legacy, /deploy-production\.mjs supplierCanaryAuth/)
   assert.doesNotMatch(workflowJob(workflow, "ec2-deploy"), /vercel|supplier.?canar|deploy-production\.mjs/i)
   assert.doesNotMatch(workflow, /run-p8-production-water-retirement\.mjs|release:scope5:rollout/)
-  assert.match(workflow, /Verify final PE product authority readiness/)
+  assert.match(workflow, /verify-observed-delivery\.mjs/)
   assert.match(readinessWorkflow, /phase5-readiness/)
-  for (const envName of [
-    "VERCEL_FRONTEND_AUTOMATION_BYPASS_SECRET",
-    "VERCEL_API_AUTOMATION_BYPASS_SECRET",
-    "VERCEL_SUPPLIER_CANARY_APP_AUTOMATION_BYPASS_SECRET",
-    "VERCEL_SUPPLIER_CANARY_AUTH_AUTOMATION_BYPASS_SECRET",
-  ]) assert.match(workflow, new RegExp(envName))
   assert.doesNotMatch(workflow, /FINNOR_CORE_CERTIFICATION_FILE=|release:certify -- core/)
 })
 
@@ -269,12 +196,7 @@ test("Vercel release authentication is explicit and redacted", () => {
   assert.match(deployScript, /run\("vercel", \["pull", "--yes", "--environment=production"\], pullDir, withVercelToken\(withoutSecrets\(env\)\)\)/)
   assert.match(deployScript, /run\("vercel", deployArgs, buildDir, withVercelToken\(withoutSecrets\(env\)\)\)/)
   assert.doesNotMatch(deployScript, /--token/)
-  assert.match(workflow, /vercel-auth\.mjs pull --yes --environment=production/)
-  assert.doesNotMatch(workflow, /vercel pull[^\n]*--token/)
-  const legacyAuthentication = workflow.indexOf("Verify pinned Vercel CLI authentication before legacy deployment")
-  assert.ok(legacyAuthentication > 0 && legacyAuthentication < workflow.indexOf("Load the certified runtime image by digest"))
-  assert.match(workflow, /deploy-production\.mjs supplierCanaryApp --prepare-only/)
-  assert.match(workflow, /deploy-production\.mjs supplierCanaryAuth --prepare-only/)
+  assert.doesNotMatch(workflow, /vercel-auth\.mjs|vercel pull|VERCEL_TOKEN/)
 })
 
 test("isolated supplier canary builds preserve canonical Vercel routing", () => {

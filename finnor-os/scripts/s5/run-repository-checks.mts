@@ -7,7 +7,7 @@ import {mkdtemp,mkdir,writeFile,rm,open} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 
-const output=resolve('../scope-5/scope-evidence',`repository-${new Date().toISOString().replace(/[:.]/g,'-')}`);
+const output=resolve('../verification/shared-commitments/scope-evidence',`repository-${new Date().toISOString().replace(/[:.]/g,'-')}`);
 await mkdir(output,{recursive:true});
 const dir=await mkdtemp(join(tmpdir(),'finnor-s5-repository-'));
 async function availablePort(){return await new Promise<number>((yes,no)=>{

@@ -1,6 +1,6 @@
 /** S1 end-to-end challenges, authored before the implementation.
  * Expectations use fixed predicates and direct SQL, never S1 reconstruction.
- * Run with a clean environment as documented in scope-evidence/README.md. */
+ * Run with a clean environment as documented in verification/canonical-beliefs/README.md. */
 import EmbeddedPostgres from "embedded-postgres";
 import pg from "pg";
 import { strict as assert } from "node:assert";
@@ -27,7 +27,7 @@ import { POST as companyBrainPost } from "../../apps/api/app/api/company-brain/[
 import { assembleOperatingContext } from "../../packages/orchestration/src/operating-context";
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
-const output = resolve(process.env.FINNOR_S1_EVIDENCE_DIR ?? join(repo, "scope-evidence", `run-${new Date().toISOString().replace(/[:.]/g, "-")}-${randomUUID().slice(0, 8)}`));
+const output = resolve(process.env.FINNOR_S1_EVIDENCE_DIR ?? join(repo, "verification", "canonical-beliefs", "scope-evidence", `run-${new Date().toISOString().replace(/[:.]/g, "-")}-${randomUUID().slice(0, 8)}`));
 type CaseResult = { id: string; input: unknown; expected: string; status: "PASS" | "FAIL"; observed: unknown; durationMs: number };
 const results: CaseResult[] = [];
 const startedAt = new Date().toISOString();
@@ -58,7 +58,7 @@ async function save(): Promise<void> {
     status: results.some(r => r.status === "FAIL") ? "FAIL" : "PASS_LOCAL", versions, databaseVersion, migrationCount,
     boundary: "Disposable PostgreSQL; fixtures written by administrator; all application/reference reads use ordinary finnor_app. No live provider, JWT, protected ledger or economic certification.",
     oracle: "Direct immutable-history SQL and PostgreSQL numeric predicates; no production reconstruction in expected-answer generation.",
-    commitTracking, codeManifest, results, workloads, rerun: "See scope-evidence/README.md; scripts/s1/run-s1-e2e.mts" }, null, 2) + "\n");
+    commitTracking, codeManifest, results, workloads, rerun: "See verification/canonical-beliefs/README.md; scripts/s1/run-s1-e2e.mts" }, null, 2) + "\n");
 }
 const directory = await mkdtemp(join(tmpdir(), "finnor-s1-e2e-"));
 const port = await new Promise<number>((yes, no) => { const s = createServer(); s.once("error", no); s.listen(0, "127.0.0.1", () => { const a = s.address(); if (!a || typeof a === "string") return no(new Error("port unavailable")); s.close(() => yes(a.port)); }); });

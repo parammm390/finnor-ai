@@ -33,6 +33,15 @@ test("docs-only and unrelated pull requests still receive a passing verdict with
   }
 })
 
+test("moved verification inputs and the release credential ledger still trigger backend gates", () => {
+  for (const path of ["verification/shared-commitments/scope-plan.md", "docs/release/credential-ledger.md"]) {
+    const files = [path]
+    const scope = classifyPullRequestFiles(files)
+    assert.equal(scope.backend, true, path)
+    assert.equal(requiresSourceChecks(files, scope), true, path)
+  }
+})
+
 test("system contract documents require source checks without requiring runtime checks", () => {
   for (const path of ["README.md", "AGENTS.md", "docs/release/system-contract-map.md", "docs/release/private-equity-phase4.md"]) {
     const files = [path]

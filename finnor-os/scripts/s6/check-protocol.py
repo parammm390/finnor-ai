@@ -353,7 +353,7 @@ checks.append({"model": "provider-history-actual-delayed-arrival", "mutation": N
 print(json.dumps({"model": "provider-history-actual-delayed-arrival", "status": arrival["status"], "invariant": arrival.get("invariant")}), flush=True)
 
 def process_mapping(directory, case_fragments, transcript_names):
-    base = root.parent / "scope-6/scope-evidence" / directory
+    base = root.parent / "verification/governed-execution/scope-evidence" / directory
     paths = [base/"results.json", base/"manifest.json", *[base/"native-readbacks"/name for name in transcript_names]]
     digests = {str(path): hashlib.sha256(path.read_bytes()).hexdigest() for path in paths}
     results = json.loads(paths[0].read_text())

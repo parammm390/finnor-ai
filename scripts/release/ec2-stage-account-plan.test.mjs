@@ -90,9 +90,9 @@ test("dispatch continues to distinguish preparation from activation", () => {
   assert.throws(() => checkTarget("stage", { env: { ...env, FINNOR_EC2_STAGE_BUCKET: "different" } }), /Read failed/)
 })
 
-test("preparation-only is gated away from both deployment jobs and delivery verdict", () => {
+test("preparation-only is gated away from EC2 activation and delivery verdict", () => {
   const workflow = readFileSync(new URL("../../.github/workflows/production-release.yml", import.meta.url), "utf8")
-  for (const job of ["ec2-deploy", "release", "production-delivery"]) {
+  for (const job of ["ec2-deploy", "production-delivery"]) {
     const stanza = workflow.split("\n  " + job + ":\n")[1].split(/\n  [a-z][a-z0-9-]*:\n/)[0]
     assert.match(stanza, /if: \$\{\{ inputs\.stage_existing_origin_only != true &&/)
   }

@@ -29,8 +29,6 @@ export * from "./logger";
 export * from "./provider-health";
 export * from "./provider-circuit-breaker";
 export * from "./provider-budget";
-export * from "./emulators/fault-injection";
-export * from "./emulators/apply-env-faults";
 export * from "./tenant-provider";
 export * from "./source-adapters";
 export * from "./gmail-observation";

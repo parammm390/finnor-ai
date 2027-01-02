@@ -2,7 +2,7 @@
 import hashlib,json,os,pathlib,subprocess,sys,uuid
 from datetime import datetime,timezone
 repo=pathlib.Path(__file__).resolve().parents[3]
-output=repo/'scope-5/scope-evidence'/('upstream-'+datetime.now(timezone.utc).strftime('%Y-%m-%dT%H-%M-%S')+'-'+str(uuid.uuid4())[:8]);output.mkdir(parents=True)
+output=repo/'verification/shared-commitments/scope-evidence'/('upstream-'+datetime.now(timezone.utc).strftime('%Y-%m-%dT%H-%M-%S')+'-'+str(uuid.uuid4())[:8]);output.mkdir(parents=True)
 base={k:v for k,v in os.environ.items() if k in ('PATH','HOME','TMPDIR')}
 base.update(NODE_ENV='test',CI='1',LOG_LEVEL='silent',AUTH_DEV_BYPASS='1',RATE_LIMIT_PER_MINUTE='100000',FINNOR_TEST_MANAGED_EXTENSIONS='omit',FINNOR_S3_PYTHON='/tmp/finnor-s3-python/bin/python')
 results=[]

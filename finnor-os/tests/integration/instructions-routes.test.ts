@@ -1,4 +1,4 @@
-// jarvis-v3 P3.T5: GET /api/instructions/:id and GET /api/instructions/:id/events —
+// GET /api/instructions/:id and GET /api/instructions/:id/events —
 // same describe.skipIf(!available) + migrate() + direct route-handler-import pattern
 // as tests/integration/dlq-routes.test.ts.
 

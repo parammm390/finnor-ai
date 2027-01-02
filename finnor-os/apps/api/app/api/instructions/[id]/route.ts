@@ -1,4 +1,4 @@
-// GET /api/instructions/:id — jarvis-v3 P3.T5 (plan v3 §7.1/§8 PHASE 3): the
+// GET /api/instructions/:id — the
 // instruction_sessions row this instructionId's trace belongs to. Tenant-scoped,
 // same shape as receipts/[id]/route.ts's own dynamic-id GET.
 
