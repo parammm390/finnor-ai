@@ -304,7 +304,7 @@ export default {
     },
     {
       "path": "docs/centropy/capability-coverage.json",
-      "sha256": "5467071be91ceb019960f751cfcd393c57fc1e1bcd218ae99a9198a59ffc1954"
+      "sha256": "ed71ae2c583357f7f1980f7412b9b5ee3495f71230790c8a68784d7a582d77fc"
     },
     {
       "path": "finnor-os/scripts/postx/y5/build-installed.mjs",
@@ -6828,7 +6828,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/shared-types/src/deal-turn.ts",
-      "sha256": "9a0d4315b611443db12acf8c00fbdef29822077b2eaa2656468411cae549857a"
+      "sha256": "3696592452192cc04d46dc5a483473fe721943c4ab1e7964dffcd047a7ab6971"
     },
     {
       "path": "finnor-os/packages/shared-types/src/closing-evidence.ts",
@@ -7104,7 +7104,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-intake.ts",
-      "sha256": "8e59aab8e89a6e76a052f30dfca68c850e4cd05f5ed21f342c3ab20ef9c76851"
+      "sha256": "1baefa6162674accddcf5f3e2e30ace6e6ba95abcff589877067729f41317e84"
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-measures.ts",
@@ -7443,5 +7443,5 @@ export default {
       "sha256": "4bf075ee18f767b924257d8e2e448805e633650340edf9d8ba1ba44907fa6000"
     }
   ],
-  "sourceDigest": "1aa354d2142582587f0b1f10f613143d5b2b2dfc93ee7498e8210dfa6feb0f7b"
+  "sourceDigest": "c212013b661a8d71dd485333f2de6ceadd48e3850e2072c332a1b1469a0fbc2a"
 } as const;

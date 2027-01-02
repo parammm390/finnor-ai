@@ -40,9 +40,13 @@ const scaledAmount = numericAmount + horizontalSpace + "*(?:" + scalePattern + "
 const scaledSeparator = /[^\S\r\n]+(?:and[^\S\r\n]+)?(?=\d)/i;
 const denomination = "(?:" + currencyPattern + ")";
 const markers = "(?:" + denomination + horizontalSpace + "*)+";
+const countedUnit = /^\s+(?:subscribers?|users?|customers?|units?|employees?|seats?|accounts?|orders?|transactions?|items?|people|visitors?|members?)\b/i;
+const compoundEnd = "(?=" + horizontalSpace + "*(?:$|[^\\w\\s]|" + denomination +
+  "|(?:dollars?|in|of|additional|incremental|extra|attributable|net|operating|profit|over|during|for|within|by|from|on|against|baseline|base|and|or|while|with)\\b(?!-)))";
 const amountPattern = new RegExp(
   "(?<![\\w.,])(?<prefix>" + markers + ")?(?<sign>[+\\-−]" + horizontalSpace + "*)?(?<body>" +
-  scaledAmount + "(?:" + scaledSeparator.source + scaledAmount + ")*|" + numericAmount + "|" + numberWords + ")(?!\\w|[.,]\\d)" +
+  scaledAmount + "(?:" + scaledSeparator.source + scaledAmount + ")+" + compoundEnd + "|" +
+  scaledAmount + "|" + numericAmount + "|" + numberWords + ")(?!\\w|[.,]\\d)" +
   "(?<suffix>(?:" + horizontalSpace + "*" + denomination + ")+|[ -]+dollars?\\b)?", "gi",
 );
 
@@ -263,6 +267,12 @@ function bareAmount(before: string, after: string) {
     /^\s+(?:or|and|to)\s+(?:[$€£₹]|\d|[A-Z]{3}\b)/i.test(after);
 }
 
+function isBaselineAmount(before: string, after: string) {
+  return /\b(?:baseline|base|(?:current|existing)(?:\s+(?:(?:annual|monthly)\s+)?(?:baseline|base|revenues?|sales|(?:(?:net|operating)\s+)?profits?))?)\s*(?:of|is|at|:|=)?\s*(?:(?:an?|the)\s+)?$/i.test(before) ||
+    /^\s+(?:(?:annual|monthly)\s+)?(?:baseline|base)\b/i.test(after) ||
+    /\bfrom\s+(?:(?:an?|the)\s+)?$/i.test(before);
+}
+
 /** Eligibility, authorization and posting are separate from interpretation. */
 export function readMandateAmount(text: string) {
   const tokens = [...text.matchAll(new RegExp(currencyPattern, "gi"))].map(([symbol]) => symbol);
@@ -272,7 +282,7 @@ export function readMandateAmount(text: string) {
     const { prefix, sign, body, suffix } = match.groups!;
     const before = text.slice(0, match.index);
     const after = text.slice(match.index + match[0].length);
-    if (/^\s*(?:[%×]|(?:percent|bps|x)\b)/i.test(after)) return [];
+    if (/^\s*(?:[%×]|(?:percent|bps|x)\b)/i.test(after) || isBaselineAmount(before, after) || countedUnit.test(after)) return [];
     if (!prefix && !suffix && !bareAmount(before, after)) return [];
     const ticks = /^[-−]/.test(sign ?? "") || /[-−]\s*$/.test(before) ? null : amountTicks(body!);
     return [{ ticks, before, after, body: body!, dollars: /dollars?$/i.test(suffix ?? "") }];
@@ -316,15 +326,16 @@ export function readMandateHorizon(text: string): Pick<Intent, "horizon" | "mont
 function parseEconomicIntent(instruction: string) {
   if (isSuppliedEdit(instruction)) return null;
   const text = unquotedInstruction(instruction).trim().replace(/\s+/g, " ");
-  if (/^(?:(?:please|can you|could you|i want you to|we need to) )*(?:generate|create|prepare|build|produce|make|deliver) (?:an?|the|our|my) (?:[\w-]+ ){0,5}(?:forecast|report|analysis)\b/i.test(text)) return null;
+  if (/^(?:(?:please|can you|could you|i want you to|we need to) )*(?:generate|create|prepare|build|produce|make|deliver) (?:(?!(?:and|or|then|for|on|about|against|with|while|by|over|during)\b)[\w.$€£₹,-]+ )*(?:forecast|report|analysis)\b/i.test(text)) return null;
   const metrics = new Set([...text.matchAll(/\b(net|operating) profits?\b/gi)].map(match => match[1]!.toLowerCase()));
   const ambition = /\b(?:ambition|aspiration|target|goal)\b/i.test(text);
   const multiple = /\b(\d+(?:\.\d+)?)\s*[x×](?!\w)/i.exec(text);
+  const relativeProfit = /\b(?:net|operating) profits?\s+(?:by|to)\s+\d+(?:\.\d+)?\s*(?:%|percent\b|bps\b)/i.test(text);
   const amount = readMandateAmount(text);
   if (!metrics.size && !(ambition && (amount.mentioned || multiple))) return null;
   if (/^(?:do not|don't|never|what|why|explain|estimate|calculate|compare|forecast|model|report|inspect|read|show|how|is|would|summari[sz]e)\b/i.test(text)) return null;
   if (!new RegExp("^(?:(?:please|can you|could you|i want you to|we need to) )*(?:\\b(?:generate|earn|increase|ensure|grow|create|deliver|achieve|pursue|make|produce|add|drive|target|maximize|raise|reach|realize|secure|improve|obtain|boost|build)\\b|" + denomination + ")", "i").test(text) && !ambition) return null;
-  if (!amount.mentioned && !multiple && !/\b(?:additional|attributable|incremental)\b/i.test(text)) return null;
+  if (!amount.mentioned && !multiple && !relativeProfit && !/\b(?:additional|attributable|incremental)\b/i.test(text)) return null;
   const intent = MandateIntent.parse({
     requirements: economicRequirements(instruction),
     metric: metrics.size !== 1 ? "unspecified" : metrics.has("net") ? "incremental_net_profit" : "incremental_operating_profit",

@@ -113,6 +113,40 @@ describe("commander's economic target", () => {
     expect(economicIntent(text)).toBeNull();
     expect(economicCommitment(text, accepted)).toBeUndefined();
     expect(economicIntent("Generate a USD net profit forecast against our USD 100 target")).toBeNull();
+    expect(economicIntent("Generate a $2M net profit forecast")).toBeNull();
+    expect(economicIntent("Generate USD 2M net profit forecast")).toBeNull();
+  });
+
+  it.each([
+    "increase net profit by 10% on a USD 20 million baseline",
+    "increase net profit by 10% from a $20M base",
+    "increase net profit by 10% on current revenue of USD 20 million",
+    "increase net profit by 10% against existing annual revenue of USD 20 million",
+  ])("leaves the cash target unresolved for %s", text => {
+    expect(readMandateAmount(text)).toMatchObject({ mentioned: false, target: null, minorUnits: null });
+    expect(economicIntent(text)).toMatchObject({ metric: "incremental_net_profit", target: null });
+    expect(parseCommandersIntent(text)?.pausedSlices).toContain("amount");
+  });
+
+  it("separates an explicit increment from its base", () => {
+    expect(economicIntent("Increase net profit by USD 2 million from a USD 20 million base"))
+      .toMatchObject({ target: "2000000", currency: "USD" });
+  });
+
+  it.each(["subscribers", "users", "customers", "units", "employees", "seats", "widgets", "in-person subscribers"])(
+    "does not add a separate count of %s to a cash amount", noun => {
+      expect(readMandateAmount(`USD 2 million and 125 thousand ${noun}`)).toMatchObject({ target: "2000000", currency: "USD" });
+    },
+  );
+
+  it("combines descending monetary scales but rejects an ascending compound", () => {
+    expect(readMandateAmount("USD 2 million 500 thousand")).toMatchObject({ target: "2500000", currency: "USD" });
+    expect(readMandateAmount("USD 500 thousand 2 million").target).toBeNull();
+  });
+
+  it("keeps the profit mandate when progress reporting is a secondary request", () => {
+    expect(economicIntent("Generate a USD 2M net profit and report progress quarterly"))
+      .toMatchObject({ target: "2000000", currency: "USD", metric: "incremental_net_profit" });
   });
 
   it("pauses only the affected slice and keeps the policy epoch and exclusions separate from authority", () => {
