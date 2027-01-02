@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2027-01-01T23:21:56.696Z",
-  "sourceBaseCommit": "14f0686b1f38a412e35edff0d533acc40ec9cdad",
+  "generatedAt": "2027-01-02T00:24:53.850Z",
+  "sourceBaseCommit": "a705671be814ecaf304fb02843a1ce98f5b381db",
   "manifestSha256": "f3da6cca2941ed2be17e0ef27121d40b1b5d8f11428068e3bfa835214d3749e5",
   "formsSha256": "d4e244130c6f632b2f2ec5c1788f0b8d38af4343f462b611bc756417d3637538",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -2091,7 +2091,7 @@
       },
       {
         "file": "finnor-os/packages/shared-types/src/deal-turn.ts",
-        "sha256": "9a0d4315b611443db12acf8c00fbdef29822077b2eaa2656468411cae549857a"
+        "sha256": "3696592452192cc04d46dc5a483473fe721943c4ab1e7964dffcd047a7ab6971"
       },
       {
         "file": "src/components/centropy/thread/DealDownloads.tsx",
