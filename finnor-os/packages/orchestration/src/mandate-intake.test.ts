@@ -10,6 +10,9 @@ describe("commander's economic target", () => {
   it.each([
     ["INR 1 crore", "10000000", "INR"],
     ["INR 25 lakh", "2500000", "INR"],
+    ["1 crore 25 lakh INR", "12500000", "INR"],
+    ["INR 1 crore 25 lakh", "12500000", "INR"],
+    ["2 million and 125 thousand USD", "2125000", "USD"],
     ["₹1,00,00,000", "10000000", "INR"],
     ["₹25 00 000.50", "2500000.5", "INR"],
     ["1 000 000", "1000000", null],
@@ -93,6 +96,23 @@ describe("commander's economic target", () => {
     expect(readMandateAmount("")).toMatchObject({ target: null, currency: null, mentioned: false });
     expect(parseCommandersIntent("")).toBeNull();
     expect(parseCommandersIntent('Explain "Generate INR 1 crore in additional net profit."')).toBeNull();
+  });
+
+  it.each(["10%", "10 percent", "10 bps", "10×", "10x"])("does not convert %s into an absolute cash amount", value => {
+    const text = `increase net profit by ${value}`;
+    expect(readMandateAmount(text)).toMatchObject({ mentioned: false, target: null });
+    expect(readMandateAmount(text + " (reporting currency: USD)")).toMatchObject({
+      mentioned: false, target: null, currency: "USD", minorUnits: null,
+    });
+    if (value === "10×" || value === "10x") expect(economicIntent(text)).toMatchObject({ target: null, multiple: "10" });
+  });
+
+  it("does not open a mandate for a forecast or count its denomination as an amount", () => {
+    const text = "Generate a USD revenue forecast against our target";
+    expect(readMandateAmount(text)).toMatchObject({ mentioned: false, currency: "USD", target: null });
+    expect(economicIntent(text)).toBeNull();
+    expect(economicCommitment(text, accepted)).toBeUndefined();
+    expect(economicIntent("Generate a USD net profit forecast against our USD 100 target")).toBeNull();
   });
 
   it("pauses only the affected slice and keeps the policy epoch and exclusions separate from authority", () => {

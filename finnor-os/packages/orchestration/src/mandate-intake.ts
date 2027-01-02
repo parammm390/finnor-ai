@@ -36,11 +36,13 @@ const cardinalWord = "(?:" + [...cardinals.keys(), ...tens.keys(), "hundred", ..
 const numberWords = "(?:(?:a|the)[ -]+(?=(?:hundred|" + wordScales.join("|") + ")\\b))?" +
   cardinalWord + "(?:[ -]+(?:and[ -]+)?" + cardinalWord + ")*";
 const numericAmount = /\d+(?:(?:,[^\S\r\n]*|[^\S\r\n]+)\d+)*(?:\.\d+)?(?![.,][^\S\r\n]*\d)/.source;
+const scaledAmount = numericAmount + horizontalSpace + "*(?:" + scalePattern + ")\\b";
+const scaledSeparator = /[^\S\r\n]+(?:and[^\S\r\n]+)?(?=\d)/i;
 const denomination = "(?:" + currencyPattern + ")";
 const markers = "(?:" + denomination + horizontalSpace + "*)+";
 const amountPattern = new RegExp(
   "(?<![\\w.,])(?<prefix>" + markers + ")?(?<sign>[+\\-−]" + horizontalSpace + "*)?(?<body>" +
-  numericAmount + "(?:" + horizontalSpace + "*(?:" + scalePattern + ")\\b)?|" + numberWords + ")(?!\\w|[.,]\\d)" +
+  scaledAmount + "(?:" + scaledSeparator.source + scaledAmount + ")*|" + numericAmount + "|" + numberWords + ")(?!\\w|[.,]\\d)" +
   "(?<suffix>(?:" + horizontalSpace + "*" + denomination + ")+|[ -]+dollars?\\b)?", "gi",
 );
 
@@ -78,10 +80,23 @@ function cardinal(input: string): bigint | null {
   return tail !== null && (previousScale === undefined || tail < previousScale) ? total + tail : null;
 }
 
-function amountTicks(body: string) {
+function amountTicks(body: string): bigint | null {
   if (!/^\d/.test(body)) {
     const n = cardinal(body);
     return n === null ? null : n * unit;
+  }
+  const components = body.split(new RegExp("(?<=[a-z])" + scaledSeparator.source, "i"));
+  if (components.length > 1) {
+    let total = 0n;
+    let previousScale: bigint | undefined;
+    for (const component of components) {
+      const scale = scales.get(/[a-z]+$/i.exec(component)?.[0].toLowerCase() ?? "");
+      const ticks = amountTicks(component);
+      if (!scale || ticks === null || (previousScale !== undefined && scale >= previousScale)) return null;
+      total += ticks;
+      previousScale = scale;
+    }
+    return total;
   }
   const match = /^(\d+(?:(?:,|[^\S\r\n]+)\d+)*)(\.\d{1,12})?\s*([a-z]+)?$/i.exec(body);
   if (!match) return null;
@@ -257,6 +272,7 @@ export function readMandateAmount(text: string) {
     const { prefix, sign, body, suffix } = match.groups!;
     const before = text.slice(0, match.index);
     const after = text.slice(match.index + match[0].length);
+    if (/^\s*(?:[%×]|(?:percent|bps|x)\b)/i.test(after)) return [];
     if (!prefix && !suffix && !bareAmount(before, after)) return [];
     const ticks = /^[-−]/.test(sign ?? "") || /[-−]\s*$/.test(before) ? null : amountTicks(body!);
     return [{ ticks, before, after, body: body!, dollars: /dollars?$/i.test(suffix ?? "") }];
@@ -270,7 +286,7 @@ export function readMandateAmount(text: string) {
   const currency = currencyConflict ? null : denomination;
   const minorUnit = currency === "JPY" ? unit : unit / 100n;
   return {
-    mentioned: Boolean(candidates.length || tokens.length),
+    mentioned: candidates.length > 0,
     currency,
     currencyConflict,
     normalizedAmount,
@@ -300,6 +316,7 @@ export function readMandateHorizon(text: string): Pick<Intent, "horizon" | "mont
 function parseEconomicIntent(instruction: string) {
   if (isSuppliedEdit(instruction)) return null;
   const text = unquotedInstruction(instruction).trim().replace(/\s+/g, " ");
+  if (/^(?:(?:please|can you|could you|i want you to|we need to) )*(?:generate|create|prepare|build|produce|make|deliver) (?:an?|the|our|my) (?:[\w-]+ ){0,5}(?:forecast|report|analysis)\b/i.test(text)) return null;
   const metrics = new Set([...text.matchAll(/\b(net|operating) profits?\b/gi)].map(match => match[1]!.toLowerCase()));
   const ambition = /\b(?:ambition|aspiration|target|goal)\b/i.test(text);
   const multiple = /\b(\d+(?:\.\d+)?)\s*[x×](?!\w)/i.exec(text);
