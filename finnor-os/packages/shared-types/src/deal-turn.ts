@@ -1,4 +1,4 @@
-import { dealQuestion } from "./workspace-questions";
+import { dealQuestion, parseWorkspaceDealQuestion } from "./workspace-questions";
 
 export type DealIntent = "closing_readiness" | "critical_dependencies" | "open_requests"
   | "open_findings" | "open_deal_risks" | "deal_context" | "deal_workstreams";
@@ -77,6 +77,8 @@ function singleRequest(text: string, closingContext = false): DealTurn | null {
     return turn("closing_readiness");
   if (/^why (?:is|are) (?:this|the|our) (?:deal|acquisition|transaction) blocked$/i.test(request))
     return turn("closing_readiness");
+  const workspaceQuestion = parseWorkspaceDealQuestion(request);
+  if (workspaceQuestion) return turn(workspaceQuestion.intent, workspaceQuestion.reference);
   const query = request.replace(/^(?:what(?:'s| is| are)|which are|how is|show(?: me)?|give me|list|review|check|summarize|tell me about|pull up) (?:the )?/i, "");
   const match = /^(.+?)(?: (?:for|of|on|in) (.+))?$/.exec(query);
   if (!match) return null;

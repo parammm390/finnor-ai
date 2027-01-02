@@ -75,7 +75,11 @@ export async function readCanvasCut(ctx: PeMutationContext, selection: Selection
         )).rows[0]?.seq ?? null : null;
       const workReview = work ? await withReadSavepoint(client, () => readWorkDocumentReview(auth, work, signal, false, { db, client }))
         .catch(() => ({ documentReview: { status: "unavailable" as const }, documents: undefined, verifyAccess: undefined })) : null;
-      const workRead = { work, workHead, workReview, checkedAt };
+      const mandateVersion = work && !past && (work.objectiveLoop?.successCondition as { economic?: unknown } | undefined)?.economic
+        ? (await client.query<{ version: string }>(`SELECT xmin::text AS version FROM finnor_os.work_mandate_watches
+            WHERE tenant_id=$1 AND work_id=$2`, [tenantId, workId])).rows[0]?.version
+        : undefined;
+      const workRead = { work, workHead, workReview, checkedAt, mandateVersion };
       if (!root) return { ...workRead, graph: null, decision: null };
       signal.throwIfAborted();
       const graph = await withReadSavepoint(client, () => withPeReadClient(ctx, client, () =>
@@ -188,9 +192,9 @@ export async function readCanvasCut(ctx: PeMutationContext, selection: Selection
           if (mission) {
             const binding = await client.query(`SELECT 1 FROM finnor_os.work_mandate_watches m
               JOIN finnor_os.works w ON w.tenant_id=m.tenant_id AND w.id=m.work_id
-              WHERE m.tenant_id=$1 AND m.work_id=$2 AND m.revision=$3 AND NOT m.dirty
+              WHERE m.tenant_id=$1 AND m.work_id=$2 AND m.revision=$3 AND m.xmin::text=$5
                 AND coalesce(w.current_owner_id,w.created_by)=$4`,
-              [tenantId, candidate.work.id, mission.revision, requestEmployee(auth)]);
+              [tenantId, candidate.work.id, mission.revision, requestEmployee(auth), snapshot.mandateVersion]);
             if (!binding.rowCount) return withheld("work");
             candidate.mandateProgress = mission;
           }

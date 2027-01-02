@@ -2911,6 +2911,37 @@
       "source": "finnor-os/apps/api/app/api/works/[id]/execution/route.ts"
     },
     {
+      "capabilityId": "http.get.works.$id.mandate-scope",
+      "family": "work",
+      "owner": "@finnor/db",
+      "transport": "http",
+      "method": "GET",
+      "routePattern": "works/:id/mandate-scope",
+      "routeDepth": 3,
+      "classification": "READ",
+      "kind": "read",
+      "userProduct": true,
+      "agentProduct": false,
+      "modelCallable": false,
+      "humanOnly": false,
+      "adminOnly": false,
+      "systemOnly": false,
+      "requiredContext": [
+        "path_reference"
+      ],
+      "authorityClass": "query",
+      "effectClass": null,
+      "verificationClass": "canonical_read",
+      "presentationTargets": [
+        "THREAD",
+        "CANVAS"
+      ],
+      "invalidationTags": [],
+      "timeoutClass": "READ",
+      "tests": [],
+      "source": "finnor-os/apps/api/app/api/works/[id]/mandate-scope/route.ts"
+    },
+    {
       "capabilityId": "http.get.works.$id.objective",
       "family": "work",
       "owner": "@finnor/db",
@@ -21484,6 +21515,41 @@
       "timeoutClass": "WRITE",
       "tests": [],
       "source": "finnor-os/apps/api/app/api/works/[id]/handoff/route.ts"
+    },
+    {
+      "capabilityId": "http.post.works.$id.mandate-scope",
+      "family": "work",
+      "owner": "@finnor/db",
+      "transport": "http",
+      "method": "POST",
+      "routePattern": "works/:id/mandate-scope",
+      "routeDepth": 3,
+      "classification": "MUTATION",
+      "kind": "mutation",
+      "userProduct": true,
+      "agentProduct": false,
+      "modelCallable": false,
+      "humanOnly": false,
+      "adminOnly": false,
+      "systemOnly": false,
+      "requiredContext": [
+        "path_reference"
+      ],
+      "authorityClass": "backend_policy",
+      "effectClass": "domain_mutation",
+      "verificationClass": "canonical_reread",
+      "presentationTargets": [
+        "THREAD",
+        "CANVAS"
+      ],
+      "invalidationTags": [
+        "work",
+        "objective",
+        "company-brain"
+      ],
+      "timeoutClass": "WRITE",
+      "tests": [],
+      "source": "finnor-os/apps/api/app/api/works/[id]/mandate-scope/route.ts"
     },
     {
       "capabilityId": "http.post.works.$id.objective",

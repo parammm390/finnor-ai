@@ -13,3 +13,4 @@ export * from "./evidence-recorder";
 export * from "./snapshot";
 
 export * from "./mission";
+export * from "./bitemporal-epistemic-store";

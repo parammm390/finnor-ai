@@ -8,7 +8,7 @@ import { appendMandateRevisionTx, evidenceDutiesFor, mandateHeadTx } from "../..
 import { sha256 } from "../../planning/src/canonical";
 import type { TenantContext } from "../../shared-types/src/index";
 import { OperatingBasis, MissionProfile, RecordMissionEvidence, type EvidenceSubmission, MandateV1, type AcceptedMandate, type Intent, type MissionRecords } from "../../shared-types/src/mandate-v1";
-import type { EvidenceDuty, FinanceRead, MandateRevision, MissionInspection } from "../../shared-types/src/mission-ports";
+import { ReportingPerimeter, type EvidenceDuty, type FinanceRead, type MandateRevision, type MissionInspection } from "../../shared-types/src/mission-ports";
 import type { PeWorldRootRef } from "../../shared-types/src/private-equity";
 import { decimal, fixed, resolvePeriod } from "./mandate-intake";
 import { additionalDuties, inspectSettlementTx, settlementDuties } from "./mandate-settlement";
@@ -21,9 +21,13 @@ import { canReadOperatingWorldTx, operatingSources, operatingCutTx } from "./man
 import { revisePolicy } from "./mission-policy";
 import { compareCapacity } from "./mission-capacity";
 import { latestOpportunityStart } from "./mission-allocation";
-import { availableHeadroom, challengeStrategies } from "./mandate-strategy";
+import { availableHeadroom, challengeStrategies, isFrozenProposal } from "./mandate-strategy";
 import type { InspectionCost } from "./mandate-perimeter";
 import { queryAuthorityRequest } from "./authority-runtime";
+
+function includesCompany(scope: MandateRevision["reporting_perimeter"], companyId: string) {
+  return !scope || scope.includedEntityIds.includes(companyId.toLowerCase());
+}
 
 /** A route can crash after the native transaction but before the optional
  * conversation response is stored. Replay only the original acceptance. */
@@ -138,6 +142,9 @@ export async function recordMissionEvidence(ctx: TenantContext, workId: string, 
     if (!loop || !m || !head || head.current.ownerId !== ctx.userId || loop.id !== m.loopId ||
         m.workInputId !== profile.workInputId || (m.root && !same(m.root, profile.root)))
       throw new WorkControlAuthorizationError();
+    const scope = head.current.reporting_perimeter;
+    if (!includesCompany(scope, profile.basis.companyId) ||
+        (scope && !await mayReadScope(client, ctx, workId, scope))) throw new WorkControlAuthorizationError();
     if (loop.state === "cancelled" || loop.revision !== expectedRevision || head.current.generation !== expectedRevision)
       throw new WorkTransitionConflictError("Review the current mandate before recording evidence.");
     const { rows: [prior] } = await client.query(`SELECT sequence,submitted_by,body,generation
@@ -152,7 +159,8 @@ export async function recordMissionEvidence(ctx: TenantContext, workId: string, 
       // A second submission may arrive before inspection of the first. It
       // cannot silently release a protected term from that earlier record.
       if (prior && (!same(prior.body.root, profile.root) ||
-          resolveMandate({ ...m, basis: prior.body.basis }, profile, null).conflict))
+          (includesCompany(scope, prior.body.basis.companyId) &&
+            resolveMandate({ ...m, basis: prior.body.basis }, profile, null).conflict)))
         throw new WorkTransitionConflictError("Evidence conflicts with a prior commitment.");
       await client.query(`INSERT INTO finnor_os.work_mandate_evidence
         (tenant_id,work_id,work_input_id,revision,generation,sequence,submitted_by,body)
@@ -254,10 +262,17 @@ export async function acceptMandateTx(db: Db, ctx: TenantContext, loop: MissionL
 }
 
 export async function inspectMissionTx(client: PoolClient, ctx: TenantContext, head: MandateRevision,
-  reader?: FinanceRead, recordSplit = false, reservation?: InspectionCost): Promise<MissionInspection & { books?: import("./job-investigation").JobSource[]; studies: Awaited<ReturnType<typeof operatingCutTx>>; operations?: Operations; statements?: StatementBook; canQueryWorld: boolean; settlement: Awaited<ReturnType<typeof inspectSettlementTx>> | null; profile: MissionRecords | null; readable: boolean }> {
+  reader?: FinanceRead, recordSplit = false, reservation?: InspectionCost): Promise<MissionInspection & { books?: import("./job-investigation").JobSource[]; studies: Awaited<ReturnType<typeof operatingCutTx>>; operations?: Operations; statements?: StatementBook; canQueryWorld: boolean; settlement: Awaited<ReturnType<typeof inspectSettlementTx>> | null; profile: MissionRecords | null; readable: boolean; scopeReadable: boolean; perEntityFinance: MandateRevision["perEntityFinance"] }> {
   const original = head.mandate;
   const records = await recordsTx(client, ctx, original.root, original.workInputId, original.workId);
-  const { sequence, profile, authority, validUntil, readable, fund } = records;
+  const { sequence, authority, validUntil, readable, fund } = records;
+  const scope = head.reporting_perimeter;
+  const scopeReadable = !scope || await mayReadScope(client, ctx, original.workId, scope);
+  const profile = scopeReadable && records.profile && includesCompany(scope, records.profile.basis.companyId)
+    ? records.profile : null;
+  const consolidation = scope?.consolidationBasis?.toLowerCase();
+  const perEntity = Boolean(scope && (scope.includedEntityIds.length > 1 ||
+    consolidation && consolidation !== "standalone"));
   let { fingerprint } = records;
   // An input-specific comparison must not freeze the company's cash.
   // Read only the live ceiling after the same owner, root and company
@@ -281,7 +296,12 @@ export async function inspectMissionTx(client: PoolClient, ctx: TenantContext, h
     }
   }
   const { mandate, unknowns, conflict } = resolveMandate(original, profile, fund);
+  if (scope && scopeReadable && !profile) {
+    const missing = unknowns.indexOf("company and reporting perimeter");
+    if (missing !== -1) unknowns[missing] = "finance records matching the selected companies and consolidation basis";
+  }
   if (!readable) unknowns.unshift("current permission to inspect the accepted subject");
+  if (perEntity) unknowns.push("independent consolidation of eligible company results");
   const financeAllowed = readable && !conflict && profile && await canExerciseAuthorityTx(ctx, { operation: "query",
     capability: "query:field_test_attribution", workId: original.workId, resource: { type: "external_organization", id: profile.basis.companyId }, risk: "low" }, client);
   if (profile?.basis.ledger && !conflict && !financeAllowed) unknowns.push("current permission to inspect finance evidence");
@@ -294,6 +314,8 @@ export async function inspectMissionTx(client: PoolClient, ctx: TenantContext, h
       unknowns.push("readable, valid finance source history");
     }
   }
+  const entityFinance = perEntity ? finance : null;
+  if (perEntity) finance = null;
   if (!finance) unknowns.push("independent finance assessment");
   const { rows: [accepted] } = await client.query(`SELECT success_condition FROM finnor_os.work_objective_loops
     WHERE tenant_id=$1 AND work_id=$2 AND id=$3`, [mandate.tenantId, mandate.workId, mandate.loopId]);
@@ -313,12 +335,13 @@ export async function inspectMissionTx(client: PoolClient, ctx: TenantContext, h
   if (gate?.targetMetAtLowerBound && !settlement) unknowns.push("closed independent finance assessment at the accepted target");
   const source = finance?.source ?? null;
   const logs = operatingSources(profile);
-  const worldAllowed = readable && (!logs.length || await canReadOperatingWorldTx(client, ctx));
+  const scopeMatched = !scope || Boolean(profile);
+  const worldAllowed = readable && scopeMatched && (!logs.length || await canReadOperatingWorldTx(client, ctx));
   const review = sequence > 0 ? profile?.deliveryReview : undefined;
   const studies = worldAllowed && !conflict ? await operatingCutTx(client, ctx, mandate, logs,
     review && { review, sequence, generation: head.generation, authority, policy: head.policy }) : [];
   const sources: OperatingSource[] = [];
-  const { research, books, fieldEvidence: evidence, statements } = readable
+  const { research, books, fieldEvidence: evidence, statements } = readable && scopeMatched
     ? await recallMissionEvidenceTx(client, ctx, mandate, head, conflict ? null : profile, recordSplit, sources, [...logs.flatMap(s => s.ids), ...(review ? [review.sourceId] : [])], journey => {
       if (!reservation || head.event !== "proposed" || !profile || conflict || !head.fieldEvidence || !worldAllowed) return;
       const ref = head.fieldEvidence.journeys.find(j=>j.forecast.basis===journey.forecast.basis);
@@ -359,10 +382,15 @@ export async function inspectMissionTx(client: PoolClient, ctx: TenantContext, h
   const expired = profile?.opportunities?.flatMap((p,i) =>
     (latestOpportunityStart(p, mandate) ?? Infinity) <= now ? [i] : []) ?? [];
   const evidenceDigest = sha256({
+    ...(scope && { scope, scopeReadable, entityAssessment: entityFinance?.source ?? null }),
     ...(books?.length && { jobAvailability:books.map(b=>[b.version,b.original,Number.isFinite(b.committed)]) }),
     ...(logs.length && {worldAllowed, studies}), operatingCut: operatingCut ?? null, settlement, ...(expired.length && { expired }), supplementary: finance?.supplementary ?? null, capacity: capacity ?? null, principal: ctx.userId, policy: head.policy ?? null, authority, fingerprint, readable, source, unknowns, research, fieldEvidence, fund, ...(readable && mandate.root && !canQueryWorld && {worldScan:"restricted"}) }).slice(7);
   const current: MandateRevision = { ...head, evidenceSequence: sequence, mandate, research, fieldEvidence, fund, capacity, authorityRevision: authority, ownerId: ctx.userId, evidenceDigest, source, unknowns,
     measures: emptyMeasures(mandate.intent.target) };
+  const perEntityFinance = perEntity && profile && !conflict ? {
+    companyId: profile.basis.companyId,
+    netProfit: entityFinance?.reconciliation.fieldAttributionLedger.attributableNetProfitAfterCosts ?? null,
+  } : undefined;
   if (finance) {
     const { fieldAttributionLedger: ledger, programmeOpportunityLedger: estimates } = finance.reconciliation;
     const fieldLower = fixed(ledger.attributableNetProfitAfterCosts!.lower);
@@ -378,7 +406,7 @@ export async function inspectMissionTx(client: PoolClient, ctx: TenantContext, h
     "SELECT 1 WHERE clock_timestamp() < $1::timestamptz", [fieldEvidence.recheckAt])).rowCount) {
     throw new WorkTransitionConflictError("Evidence changed during inspection. Read the current decision again.");
   }
-  return { evidenceDigest, current, finance, books: conflict ? undefined : books, studies, operations, statements: conflict ? undefined : statements, settlement, profile: liveProfile, readable, canQueryWorld };
+  return { evidenceDigest, current, finance, perEntityFinance, books: conflict ? undefined : books, studies, operations, statements: conflict ? undefined : statements, settlement, profile: liveProfile, readable, scopeReadable, canQueryWorld };
 }
 
 /** Read-only projection. The GET never acknowledges a signal or schedules work.
@@ -399,8 +427,9 @@ export async function readMandateProgressTx(db: Db, ctx: TenantContext, workId: 
       AND l.success_condition#>>'{economic,workInputId}'=$5`,
     [ctx.tenantId, workId, head.current.mandate.loopId, head.current.generation, head.current.mandate.workInputId]);
   if (owner?.id !== ctx.userId) return null;
-  const { current, readable, profile } = await inspectMissionTx(client, ctx, head.current, financeRead);
-  if (!readable || !profile && current.mandate.basis) return null;
+  const { current, readable, scopeReadable, perEntityFinance, profile } = await inspectMissionTx(client, ctx, head.current, financeRead);
+  if (!readable || !profile && current.mandate.basis && !head.current.reporting_perimeter) return null;
+  if (!profile && current.mandate.basis) current.mandate = { ...current.mandate, basis: null };
   // A conditional inquiry can expire independently of the funded plan.
   // Suppress the inquiry on read without withdrawing the funded work.
   for (const p of current.proposals) {
@@ -410,7 +439,8 @@ export async function readMandateProgressTx(db: Db, ctx: TenantContext, workId: 
   }
   const expired = current.proposals.some(p => current.selected.includes(p.key) &&
     p.allocation?.latestStartAt && Date.parse(p.allocation.latestStartAt) <= Date.now());
-  if (head.dirty || head.current.evidenceDigest !== current.evidenceDigest || expired) {
+  if (head.dirty || head.current.evidenceDigest !== current.evidenceDigest || expired ||
+      current.proposals.some(p => isFrozenProposal(p, current.policy))) {
     current.proposals = [];
     delete current.organization;
     delete current.stress;
@@ -439,6 +469,104 @@ export async function readMandateProgressTx(db: Db, ctx: TenantContext, workId: 
     }
   }
   await assertCurrentEmployeeWorkOwnerTx(db, ctx.tenantId, workId, ctx.userId);
+  if (!scopeReadable) delete current.reporting_perimeter;
+  current.perEntityFinance = perEntityFinance;
+  const baseline = profile?.basis.baseline;
+  const period = current.mandate.period;
+  const comparable = !current.perEntityFinance && baseline && period && profile?.basis.currency === current.mandate.reportingCurrency &&
+    baseline.matchedMetric === current.mandate.intent.metric &&
+    sameInstant(baseline.period.startAt, period.startAt) && sameInstant(baseline.period.endAt, period.endAt);
+  const selected = current.proposals.filter(p => current.selected.includes(p.key));
+  current.holdBaseline = {
+    incrementalProfit: "0",
+    baselineProfit: comparable ? baseline.withoutProgramme : null,
+    opportunityCost: selected.length && selected.every(p => p.projectedNet !== null) ?
+      decimal(selected.reduce((sum, p) => sum + fixed(p.projectedNet!), 0n)) : null,
+  };
   current.evidenceDuties = evidenceDutiesFor(current);
   return current;
+}
+
+function mayReadScopeCompany(client: PoolClient, ctx: TenantContext, workId: string, id: string) {
+  return canExerciseAuthorityTx(ctx, { operation: "query", capability: "query:company_context", workId,
+    resource: { type: "external_organization", id }, risk: "low" }, client);
+}
+
+type ScopeInput = typeof ReportingPerimeter._input;
+
+async function mayReadScope(client: PoolClient, ctx: TenantContext, workId: string, scope: ScopeInput) {
+  for (const id of [...scope.includedEntityIds, ...scope.excludedEntityIds]) {
+    if (!await mayReadScopeCompany(client, ctx, workId, id)) return false;
+  }
+  return true;
+}
+
+export async function mandateScope(ctx: TenantContext, workId: string,
+  change?: { scope: ScopeInput; expectedRevision?: number }) {
+  if (ctx.role !== "owner" || ctx.employeeId !== ctx.userId) throw new WorkControlAuthorizationError();
+  return withTenant(ctx.tenantId, async db => {
+    if (change) await lockTenantMaterialCutTx(db, ctx.tenantId);
+    const client = transactionClient(db);
+    const { rows: [loop] } = await client.query(`SELECT id,state,revision,
+      success_condition#>>'{economic,workInputId}' AS input
+      FROM finnor_os.work_objective_loops WHERE tenant_id=$1 AND work_id=$2
+      ${change ? "FOR NO KEY UPDATE" : ""}`, [ctx.tenantId, workId]);
+    await assertCurrentEmployeeWorkOwnerTx(db, ctx.tenantId, workId, ctx.userId);
+    await lockCurrentAuthorityTx(ctx, client);
+    const head = (await mandateHeadTx(client, ctx.tenantId, workId, Boolean(change)))?.current;
+    if (!head || !loop || head.ownerId !== ctx.userId || loop.id !== head.mandate.loopId ||
+        loop.input !== head.mandate.workInputId || loop.revision !== head.generation ||
+        (head.mandate.root && !await canExerciseAuthorityTx(ctx,
+          queryAuthorityRequest({ intent: "pe_world_state", root: head.mandate.root }, workId), client)))
+      throw new WorkControlAuthorizationError();
+    const editable = ["continue", "waiting", "blocked"].includes(loop.state);
+    const authorized = async (ids?: string[]) => {
+      const { rows } = await client.query<{ id: string; name: string }>(`
+        SELECT id,name FROM finnor_os.external_organizations
+        WHERE tenant_id=$1 AND active AND ($2::uuid[] IS NULL OR id=ANY($2::uuid[]))
+        ORDER BY name,id ${change ? "FOR SHARE" : ""}`, [ctx.tenantId, ids ?? null]);
+      const companies = [];
+      for (const row of rows) if (await mayReadScopeCompany(client, ctx, workId, row.id)) companies.push(row);
+      return companies;
+    };
+    if (!change) {
+      const companies = await authorized();
+      const ids = new Set(companies.map(company => company.id));
+      const scope = head.reporting_perimeter;
+      const visible = scope && [...scope.includedEntityIds, ...scope.excludedEntityIds].every(id => ids.has(id));
+      return {
+        revision: head.revision, editable, companies, scope: visible ? scope : null,
+        ownershipNote: "Only included companies can contribute to this target. Selecting a company does not establish an ownership share or control.",
+        consolidationNote: "Consolidated profit removes transactions between included companies. Finance must verify ownership, eliminations and a matching baseline before any profit is counted.",
+      };
+    }
+    const scope = ReportingPerimeter.parse(change.scope);
+    scope.includedEntityIds = scope.includedEntityIds.map(id => id.toLowerCase()).sort();
+    scope.excludedEntityIds = scope.excludedEntityIds.map(id => id.toLowerCase()).sort();
+    if (!editable || (change.expectedRevision !== undefined && change.expectedRevision !== head.revision))
+      throw new WorkTransitionConflictError("The mandate changed. Refresh before saving the scope.");
+    const ids = [...scope.includedEntityIds, ...scope.excludedEntityIds];
+    if ((await authorized(ids)).length !== ids.length) throw new WorkControlAuthorizationError();
+    const mandate = head.mandate.basis && !includesCompany(scope, head.mandate.basis.companyId)
+      ? { ...head.mandate, basis: null } : head.mandate;
+    if (mandate === head.mandate && same(scope, head.reporting_perimeter)) return { revision: head.revision, scope };
+    const now = new Date();
+    const unknowns = [...new Set([
+      ...head.unknowns.filter(x => x !== "company and reporting perimeter"),
+      "finance records matching the selected companies and consolidation basis", "independent finance assessment",
+    ])];
+    const next = head.next.kind === "paused" ? head.next :
+      duty("observe", "Verify financial records for the selected companies.", head.mandate.root, now);
+    const revised = await appendMandateRevisionTx(client, {
+      ...head, mandate, reporting_perimeter: scope, revision: head.revision + 1, event: "observed",
+      observedAt: now.toISOString(), evidenceDigest: null, source: null, readId: null, unknowns,
+      proposals: [], selected: [], pending: [], next, uncovered: head.mandate.intent.target,
+      bindingConstraint: unknowns[0] ?? null, measures: emptyMeasures(head.mandate.intent.target),
+      holdBaseline: undefined, perEntityFinance: undefined, capacity: undefined, decisionRead: undefined, organization: undefined, research: [],
+      fieldEvidence: undefined, lesson: undefined, method: undefined, stress: undefined, incident: undefined, missingRead: undefined,
+    }, false, mandate !== head.mandate);
+    await client.query("UPDATE finnor_os.work_mandate_watches SET dirty=true WHERE tenant_id=$1 AND work_id=$2",
+      [ctx.tenantId, workId]);
+    return { revision: revised.revision, scope };
+  }, ctx.userId);
 }

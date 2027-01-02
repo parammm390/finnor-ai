@@ -7,20 +7,22 @@ import { sha256 } from "../../planning/src/canonical";
 import { decimal, fixed } from "./mandate-intake";
 import { nextOperatingCut, type Operations } from "./strategy-operations";
 import { compareExchange } from "./reciprocal-delivery";
+import { relaxChoices } from "./portfolio-relaxation";
 
 type Run = Operations["batches"][number];
 type Order = Operations["orders"][number];
 type Job = Run | Order;
 type Plan = {
-  jobs: Job[]; mask: number; net: bigint; outlay: bigint; costs: bigint;
+  jobs: Job[]; mask: bigint; net: bigint; outlay: bigint; costs: bigint;
   needs: Map<string,number>; pending?: string; second?: string;
   shortage?: { sku: string; by: string; extra: number };
 };
 const time = (job: Job) => Date.parse("ship" in job ? job.ship : job.start);
+const bit = (i: number) => 1n << BigInt(i);
 const earlier = (a: Job, b: Job) => time(a) - time(b) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 const rank = (a: Plan, b: Plan) => a.net !== b.net ? a.net > b.net ? -1 : 1
   : a.outlay !== b.outlay ? a.outlay < b.outlay ? -1 : 1 : a.jobs.length - b.jobs.length;
-const idle: Plan = { jobs: [], mask: 0, net: 0n, costs: 0n, outlay: 0n, needs: new Map() };
+const idle: Plan = { jobs: [], mask: 0n, net: 0n, costs: 0n, outlay: 0n, needs: new Map() };
 
 function describe(p: Plan): ProductionReview["direct"] {
   const orders = p.jobs.filter((j): j is Order => "ship" in j);
@@ -51,7 +53,7 @@ function unmatchedOutputs(data: Operations) {
   return bySale;
 }
 
-type Choice = { mask: number; count: number; net: bigint; outlay: bigint };
+type Choice = { mask: bigint; count: number; net: bigint; outlay: bigint };
 
 // Replacing a set of deliveries by the same number on the same terms,
 // dates and physical draw leaves all subsequent jobs possible. The swap
@@ -59,13 +61,13 @@ type Choice = { mask: number; count: number; net: bigint; outlay: bigint };
 // Keep the best two at every affordable outlay to preserve the runner-up.
 // Never group conversions, or sales with different timing or rights.
 function deliveryChoices(orders: Order[], start: number, cash: bigint, spendNode: () => boolean) {
-  let choices: Choice[] = [{ mask: 0, count: 0, net: 0n, outlay: 0n }];
+  let choices: Choice[] = [{ mask: 0n, count: 0, net: 0n, outlay: 0n }];
   for (const [i, job] of orders.entries()) {
     const net = fixed(job.proceeds) - fixed(job.cost), cost = fixed(job.outlay);
     const next = [...choices];
     for (const p of choices) {
       if (!spendNode()) return [];
-      if (p.outlay + cost <= cash) next.push({ mask: p.mask | (1 << (start + i)), count: p.count + 1,
+      if (p.outlay + cost <= cash) next.push({ mask: p.mask | (bit(start + i)), count: p.count + 1,
         net: p.net + net, outlay: p.outlay + cost });
     }
     next.sort((a,b) => a.count - b.count || (a.net !== b.net ? a.net > b.net ? -1 : 1
@@ -84,46 +86,202 @@ function deliveryChoices(orders: Order[], start: number, cash: bigint, spendNode
   return choices.filter(c => c.count);
 }
 
+type Step = { job: Job; members: Job[]; mask: bigint; fee: bigint; pending?: string;
+  issues: { sku: string; quantity: number }[]; receipts: { sku: string; quantity: number }[];
+  outlay: bigint; costs: bigint; proceeds: bigint };
+type Ledger = { plan: Plan; balance: Map<string, number>; running: Step[] };
+
+function componentsOf(decisions: Step[][]) {
+  const parent = decisions.map((_, i) => i);
+  function root(i: number): number {
+    while (parent[i] !== i) { parent[i] = parent[parent[i]!]!; i = parent[i]!; }
+    return i;
+  }
+  const owners = new Map<string, number>();
+  for (const [i, choices] of decisions.entries()) {
+    for (const step of choices) {
+      const keys = [...step.issues, ...step.receipts].map(line => "sku:" + line.sku);
+      if (step.fee > 0n) keys.push("term:" + step.job.term);
+      for (const key of keys) {
+        const owner = owners.get(key);
+        if (owner === undefined) owners.set(key, i);
+        else parent[root(i)] = root(owner);
+      }
+    }
+  }
+  const groups = new Map<number, Step[][]>();
+  for (const [i, choices] of decisions.entries()) {
+    const key = root(i), group = groups.get(key) ?? [];
+    group.push(choices);
+    groups.set(key, group);
+  }
+  return [...groups.values()];
+}
+
+const max = (a: bigint, b: bigint) => a > b ? a : b;
+const combine = (a: Plan, b: Plan): Plan => ({
+  jobs: [...a.jobs, ...b.jobs].sort(earlier), mask: a.mask | b.mask,
+  net: a.net + b.net, outlay: a.outlay + b.outlay, costs: a.costs + b.costs,
+  needs: new Map([...a.needs, ...b.needs]),
+});
+const opening: Ledger = { plan: idle, balance: new Map(), running: [] };
+
+function optimize(decisions: Step[][], cash: bigint, jobs: Job[], spendNode: () => boolean,
+  take: (step: Step, state: Ledger) => Ledger | undefined) {
+  const components = componentsOf(decisions);
+  const countScale = BigInt(jobs.length + 1), netScale = (cash + 1n) * countScale;
+  const score = (p: Plan) => p.net * netScale - p.outlay * countScale - BigInt(p.jobs.length);
+  // Dropping access fees, stock constraints and run precedence can only raise
+  // the upper bound. The dated ledger still decides every integral take.
+  const relaxedSteps = (choices: Step[]) => choices.map(s => ({
+    cash: s.outlay, value: (s.proceeds - s.costs) * netScale - s.outlay * countScale - BigInt(s.members.length),
+  }));
+  if (relaxChoices(decisions.map(relaxedSteps))(cash) === 0n) return { plans: [idle], componentCount: components.length };
+  const totalOutlay = decisions.reduce((sum, d) =>
+    sum + d.reduce((n, s) => max(n, s.outlay + s.fee), 0n), 0n);
+  const cashCouples = components.length > 1 && totalOutlay > cash;
+  function add(plans: Plan[], p: Plan, frontier: boolean) {
+    if (plans.some(x => x.mask === p.mask)) return;
+    plans.push(p);
+    plans.sort(rank);
+    if (!frontier) { if (plans.length > 2) plans.pop(); return; }
+    let first: bigint | undefined, second: bigint | undefined;
+    for (let i = 0; i < plans.length;) {
+      const cash = plans[i]!.outlay;
+      if (second !== undefined && second <= cash) { plans.splice(i, 1); continue; }
+      if (first === undefined || cash < first) { second = first; first = cash; }
+      else second = cash;
+      i++;
+    }
+  }
+  const locals = components.map(group => {
+    const plans = [idle];
+    const suffix = group.map((_, i) => relaxChoices(group.slice(i).map(relaxedSteps)));
+    function visit(i: number, state: Ledger) {
+      if (i === group.length) return;
+      const p = state.plan;
+      const upper = score(p) + suffix[i]!(cash - p.outlay);
+      if (cashCouples ? plans.filter(x => x.outlay <= p.outlay && score(x) >= upper).length >= 2
+        : plans[1] && score(plans[1]) >= upper) return;
+      if (!spendNode()) return;
+      const choices = [...group[i]!].sort((a, b) => {
+        const x = a.proceeds - a.costs - a.fee, y = b.proceeds - b.costs - b.fee;
+        return x > y ? -1 : x < y ? 1 : 0;
+      });
+      for (const [k, step] of choices.entries()) {
+        if (k > 0 && !spendNode()) return;
+        const next = take(step, state);
+        if (!next) continue;
+        if ("ship" in step.job) add(plans, next.plan, cashCouples);
+        visit(i + 1, next);
+      }
+      visit(i + 1, state);
+    }
+    visit(0, opening);
+    return plans;
+  });
+  if (!cashCouples) {
+    function assemble(swap?: { a: Plan; b: Plan }): Plan {
+      let mask = 0n, net = 0n, costs = 0n, outlay = 0n;
+      const needs = new Map<string, number>();
+      for (const [first] of locals) {
+        const plan = swap && first === swap.a ? swap.b : first!;
+        mask |= plan.mask;
+        net += plan.net;
+        costs += plan.costs;
+        outlay += plan.outlay;
+        for (const [sku, units] of plan.needs) needs.set(sku, units);
+      }
+      return { jobs: jobs.filter((_, i) => mask & bit(i)), mask, net, costs, outlay, needs };
+    }
+    const best = assemble();
+    // A global runner-up differs in at least one component. Under additive
+    // rank its best possible replacement is that component's runner-up.
+    let swap: { a: Plan; b: Plan } | undefined;
+    for (const [a, b] of locals) {
+      if (!b) continue;
+      if (!swap || score(a!) - score(b) < score(swap.a) - score(swap.b)) swap = { a: a!, b };
+    }
+    const second = swap && assemble(swap);
+    return { plans: best.net === 0n ? [idle] : [best, second && second.net > 0n ? second : idle], componentCount: components.length };
+  }
+  const plans = [idle];
+  // Seed a feasible incumbent even if a local frontier spent the last node.
+  const greedy = locals.reduce((p, l) => combine(p, l.find(x => p.outlay + x.outlay <= cash) ?? idle), idle);
+  add(plans, greedy, false);
+  const suffix = locals.map((_, i) => relaxChoices(locals.slice(i).map(l =>
+    l.map(p => ({ cash: p.outlay, value: score(p) })))));
+  function merge(i: number, p: Plan) {
+    if (i === locals.length) return;
+    if (plans[1] && score(p) + suffix[i]!(cash - p.outlay) <= score(plans[1])) return;
+    if (!spendNode()) return;
+    for (const [k, local] of locals[i]!.entries()) {
+      if (p.outlay + local.outlay > cash) continue;
+      if (k > 0 && !spendNode()) return;
+      const next = combine(p, local);
+      add(plans, next, false);
+      merge(i + 1, next);
+    }
+  }
+  merge(0, idle);
+  return { plans: plans.filter(p => p.net > 0n || p === idle), componentCount: components.length };
+}
+
+const productionConstraints = ["CASH_LIMIT", "STOCK_SHORTAGE", "TERM_EXPIRED_OR_REVOKED", "TERM_UNCONFIRMED",
+  "CHECK_FAILED", "PERIOD_WINDOW", "NON_POSITIVE_NET"] as const;
+type ProductionConstraint = typeof productionConstraints[number];
+
 // Enumerate decisions at the time of issue, never at the time of receipt.
 // A run may consume several lots, create multiple *different* goods and feed
 // later runs. It incurs its full charge once, even if only one output sells.
 // An unfilled order contributes nothing. No fractional or speculative output.
-function portfolios(data: Operations, m: AcceptedMandate, now: number, cash: bigint, nodeLimit: number, testInput = false, keepInvoices = false) {
+function portfolios(data: Operations, m: AcceptedMandate, now: number, cash: bigint, nodeLimit: number, testInput = false, keepInvoices = false,
+  options?: { direct?: boolean; without?: string; stock?: { sku: string; units: number }; unconditional?: boolean;
+    relaxed?: ReadonlySet<ProductionConstraint> }) {
   const terms = new Map(data.terms.map(t => [t.id, t]));
+  const relaxed = (c: ProductionConstraint) => options?.relaxed?.has(c);
+  if (relaxed("CASH_LIMIT")) cash =
+    [...data.batches, ...data.orders].reduce((n, j) => n + fixed(j.outlay) + fixed(terms.get(j.term)?.accessFee ?? "0"), 0n);
   const excluded: string[] = [];
   const blocked = new Set<string>();
   const jobs = [...data.batches, ...data.orders].sort(earlier).filter(j => {
+    if (options?.direct && !("ship" in j) || options?.without === j.term) return false;
     const term = terms.get(j.term);
     const end = Date.parse("ship" in j ? j.ship : j.finish);
-    const ok = !data.checks?.some(c => c.target === "job" && c.id === j.id && c.status !== "met") &&
-      term && term.status !== "revoked" && Date.parse(term.expires) > end &&
-      time(j) > now && time(j) >= Date.parse(m.period!.startAt) && end < Date.parse(m.period!.endAt) &&
-      ("ship" in j ? Date.parse(j.settle) < Date.parse(m.period!.endAt) : true) &&
-      (term.status !== "pending" || Date.parse(term.decisionAt) > now && Date.parse(term.decisionAt) < time(j) &&
+    const ok = (relaxed("CHECK_FAILED") || !data.checks?.some(c => c.target === "job" && c.id === j.id && c.status !== "met")) &&
+      (relaxed("TERM_EXPIRED_OR_REVOKED") || term && term.status !== "revoked" && Date.parse(term.expires) > end) &&
+      (relaxed("PERIOD_WINDOW") || time(j) > now && time(j) >= Date.parse(m.period!.startAt) && end < Date.parse(m.period!.endAt) &&
+      ("ship" in j ? Date.parse(j.settle) < Date.parse(m.period!.endAt) : true)) &&
+      (relaxed("TERM_UNCONFIRMED") || term?.status !== "pending" || !options?.unconditional &&
+        Date.parse(term.decisionAt) > now && Date.parse(term.decisionAt) < time(j) &&
         Date.parse(term.decisionAt) < Date.parse(data.validUntil) && fixed(term.checkCost) <= cash);
     if (!ok) excluded.push(j.id);
     return ok;
   });
   const free = new Map(data.stock.map(s => [s.sku, s.free]));
-  const steps = jobs.map((job, i) => {
+  if (options?.stock) free.set(options.stock.sku, options.stock.units);
+  const steps: Step[] = jobs.map((job, i) => {
     const lines = data.movements.filter(x => x.batch === job.id);
-    const term = terms.get(job.term)!;
-    return { job, members: [job], mask: 1 << i, fee: fixed(term.accessFee ?? "0"), pending: term.status === "pending" ? term.id : undefined,
+    const term = terms.get(job.term);
+    return { job, members: [job], mask: bit(i), fee: fixed(term?.accessFee ?? "0"),
+      pending: term?.status === "pending" && !options?.unconditional ? term.id : undefined,
       issues: "ship" in job ? [job, ...job.additional ?? []].map(x => ({ sku: x.sku, quantity: -x.units }))
         : lines.filter(x => x.quantity < 0),
-      receipts: lines.filter(x => x.quantity > 0), outlay: fixed(job.outlay), costs: fixed(job.cost),
-      proceeds: "ship" in job ? fixed(job.proceeds) : 0n };
+      receipts: lines.filter(x => x.quantity > 0), outlay: fixed(job.outlay),
+      costs: relaxed("NON_POSITIVE_NET") ? 0n : fixed(job.cost),
+      proceeds: "ship" in job ? relaxed("NON_POSITIVE_NET") ? 1n : fixed(job.proceeds) : 0n };
   });
-  // Up to 32 dated jobs. A bit identifies an actual job, not a resource
+  // A bit identifies an actual job, not a resource
   // or dollar amount. Equal cash is insufficient to prove equal commitments.
   const gates = testInput ? [] : data.terms.flatMap(t => {
     if (t.status !== "pending" || !steps.some(s => s.pending === t.id)) return [];
     const at = Date.parse(t.decisionAt), cost = fixed(t.checkCost);
-    const early = jobs.reduce((mask,j,i) => time(j) <= at ? mask | (1 << i) : mask, 0);
+    const early = jobs.reduce((mask,j,i) => time(j) <= at ? mask | (bit(i)) : mask, 0n);
     return [{ term: t.id, decisionAt: t.decisionAt, passBps: t.passBps, cost, early }];
   }).sort((a,b) => Date.parse(a.decisionAt) - Date.parse(b.decisionAt));
   const plans = [idle];
-  const market = testInput ? undefined : unmatchedOutputs(data);
+  const market = testInput || options ? undefined : unmatchedOutputs(data);
+  const optimized = !gates.length && !testInput && !keepInvoices && !market?.size;
   let lead: { plan: Plan; output: NonNullable<ReturnType<typeof marketOutput>> } | undefined;
   function marketOutput(p: Plan) {
     if (!market?.size || p.pending) return;
@@ -138,6 +296,18 @@ function portfolios(data: Operations, m: AcceptedMandate, now: number, cash: big
   // Combine whole choices once, before crossing them with earlier decisions.
   // Only adjacent identical demands qualify, so no batch crosses a delivery.
   const decisions: (typeof steps)[] = [];
+  const receipts = new Map<string, number>();
+  if (optimized) for (const s of steps) {
+    for (const x of s.receipts) receipts.set(x.sku, (receipts.get(x.sku) ?? 0) + x.quantity);
+  }
+  function impossible(step: Step) {
+    if (!optimized) return false;
+    if (step.outlay + step.fee > cash) return true;
+    const short = relaxed("STOCK_SHORTAGE") ? [] :
+      step.issues.filter(x => -x.quantity > (free.get(x.sku) ?? 0) + (receipts.get(x.sku) ?? 0));
+    for (const x of short) blocked.add(x.sku);
+    return short.length > 0;
+  }
   for (let i = 0; i < steps.length && complete; i++) {
     const step = steps[i]!, j = step.job;
     const group: Order[] = [];
@@ -149,14 +319,17 @@ function portfolios(data: Operations, m: AcceptedMandate, now: number, cash: big
         group.push(o);
       }
     }
-    if (keepInvoices || group.length < 3) { decisions.push([step]); continue; }
+    if (keepInvoices || relaxed("NON_POSITIVE_NET") || group.length < 3) {
+      if (!impossible(step)) decisions.push([step]);
+      continue;
+    }
     const choices = deliveryChoices(group, i, cash, spendNode);
     const variants = choices.map(c => {
-      const members = group.filter((_,k) => c.mask & (1 << (i + k)));
+      const members = group.filter((_,k) => c.mask & (bit(i + k)));
       const costs = members.reduce((sum,o) => sum + fixed(o.cost), 0n);
       return { ...step, members, mask: c.mask, costs, proceeds: c.net + costs, outlay: c.outlay,
         issues: step.issues.map(line => ({ ...line, quantity: line.quantity * c.count })) };
-    });
+    }).filter(s => !impossible(s));
     if (variants.length) decisions.push(variants);
     i += group.length - 1;
   }
@@ -167,10 +340,19 @@ function portfolios(data: Operations, m: AcceptedMandate, now: number, cash: big
     visit(index + 1, p, balance, running);
     for (const [k, step] of decisions[index]!.entries()) {
       if (!complete || (k > 0 && !spendNode())) return;
-      take(index, step, p, balance, running);
+      const next = take(step, { plan: p, balance, running });
+      if (!next) continue;
+      const { plan } = next;
+      // An open prefix can be the best damage control after a refusal.
+      if (gates.length || ("ship" in step.job && plan.net > 0n)) plans.push(plan);
+      if ("ship" in step.job && market?.size && (!lead || rank(plan, lead.plan) < 0)) {
+        const output = marketOutput(plan);
+        if (output) lead = { plan, output };
+      }
+      visit(index + 1, plan, next.balance, next.running);
     }
   }
-  function take(index: number, step: typeof steps[number], p: Plan, balance: Map<string,number>, running: typeof steps) {
+  function take(step: Step, { plan: p, balance, running }: Ledger): Ledger | undefined {
     const { job, issues, costs, proceeds, outlay, pending } = step;
     const available = new Map(balance);
     const later = running.filter(run => {
@@ -186,7 +368,7 @@ function portfolios(data: Operations, m: AcceptedMandate, now: number, cash: big
     for (const x of issues) {
       const left = (available.get(x.sku) ?? 0) + x.quantity;
       const short = -left - (free.get(x.sku) ?? 0);
-      if (short > 0) {
+      if (short > 0 && !relaxed("STOCK_SHORTAGE")) {
         blocked.add(x.sku);
         // Only a second, isolated search can relax one *production input*.
         // It cannot create saleable goods, rights, cash or a second remedy.
@@ -197,28 +379,49 @@ function portfolios(data: Operations, m: AcceptedMandate, now: number, cash: big
       if (-left > (needs.get(x.sku) ?? 0)) needs.set(x.sku, -left);
       available.set(x.sku, left);
     }
-    const next = { jobs: [...p.jobs, ...step.members], mask: p.mask | step.mask, needs, shortage, net: p.net + proceeds - costs - fee,
-      costs: p.costs + costs + fee, outlay: p.outlay + outlay + fee, pending: p.pending ?? pending,
+    const charges = costs + (relaxed("NON_POSITIVE_NET") ? 0n : fee);
+    const next = { jobs: [...p.jobs, ...step.members], mask: p.mask | step.mask, needs, shortage, net: p.net + proceeds - charges,
+      costs: p.costs + charges, outlay: p.outlay + outlay + fee, pending: p.pending ?? pending,
       second: p.second ?? (p.pending && pending !== p.pending ? pending : undefined) };
-    // Refusal can strand earlier costs even if no customer takes delivery.
-    // Every open prefix can be the best available damage control. In the
-    // approval branch even a losing sale can recover some of a sunk cost.
-    if (gates.length || ("ship" in job && next.net > 0n)) plans.push(next);
-    if ("ship" in job) {
-      // Retain even a losing run for the break-even question. It never
-      // enters the feasible ranking on the strength of an unpriced sale.
-      if (market?.size && (!lead || rank(next,lead.plan) < 0)) {
-        const output = marketOutput(next);
-        if (output) lead = { plan: next, output };
-      }
-    }
-    visit(index + 1, next, available, "finish" in job ? [...later, step] : later);
+    return { plan: next, balance: available, running: "finish" in job ? [...later, step] : later };
   }
-  visit(0, idle, new Map(), []);
+  const solution = optimized ? optimize(decisions, cash, jobs, spendNode, take) : undefined;
+  if (!solution) visit(0, idle, new Map(), []);
   const buyer = lead && complete ? { ...lead.output, orders: describe(lead.plan).orders,
     decideBefore: new Date(time(lead.plan.jobs[0]!)).toISOString(), beforeSale: decimal(lead.plan.net),
     availableOutlay: decimal(cash - lead.plan.outlay) } : undefined;
-  return { plans: plans.sort(rank), gates, buyer, complete, visited, excluded, blockedInputs: [...blocked].sort().slice(0,32) };
+  return { plans: solution?.plans ?? plans.sort(rank), gates, buyer, complete, visited, excluded,
+    blockedInputs: [...blocked].sort().slice(0,32), optimized, componentCount: solution?.componentCount ?? 0,
+    upperBound: complete ? (solution?.plans[0] ?? plans[0]!).net
+      : relaxChoices(steps.map(s => [{ cash: s.outlay, value: s.proceeds - s.costs }]))(cash) };
+}
+
+/** Read-only analysis of unconditional production choices. Pending rights
+ * are priced separately by the proposal's matched-continuation search. */
+export function analyzeProductionPortfolio(data: Operations, m: AcceptedMandate, now: number, cash: bigint, nodeLimit = 32768) {
+  if (!m.period || !m.basis || cash < 0n || !Number.isFinite(now) || now >= Date.parse(data.validUntil) ||
+      !Number.isSafeInteger(nodeLimit) || nodeLimit < 0) throw new RangeError("Invalid production portfolio bounds");
+  const search = portfolios(data, m, now, cash, nodeLimit, false, false, { unconditional: true });
+  const [best = idle, runnerUp] = search.plans;
+  let visited = search.visited;
+  let iis: ProductionConstraint[] | null = null;
+  const status = !search.complete ? "FEASIBLE_BOUNDED" : best.net > 0n ? "OPTIMAL" : "INFEASIBLE";
+  if (status === "INFEASIBLE") {
+    const omit = new Set<ProductionConstraint>();
+    let proved = true;
+    // Deletion filtering: each retained family has a concrete delivery
+    // witness when removed; an exhausted search cannot establish an IIS.
+    for (const constraint of productionConstraints) {
+      omit.add(constraint);
+      const probe = portfolios(data, m, now, cash, nodeLimit - visited, false, false, { unconditional: true, relaxed: omit });
+      visited += probe.visited;
+      if (probe.plans[0]!.net > 0n) omit.delete(constraint);
+      else if (!probe.complete) { proved = false; break; }
+    }
+    if (proved) iis = productionConstraints.filter(c => !omit.has(c));
+  }
+  return { complete: search.complete, visited, componentCount: search.componentCount, best, runnerUp: runnerUp ?? null,
+    upperBound: search.upperBound, optimalityGap: search.upperBound - best.net, status, iis };
 }
 
 type Gate = ReturnType<typeof portfolios>["gates"][number];
@@ -235,17 +438,17 @@ const expected = (g: Gate, yes: Plan, no: Plan) =>
 function priceWait(gates: Gate[], plans: Plan[], cash: bigint) {
   let best: Option | undefined;
   for (const gate of gates) {
-    const afterRefusal = new Map<number,Plan>();
+    const afterRefusal = new Map<bigint,Plan>();
     for (const p of plans) {
       if (p.pending || p.outlay + gate.cost > cash) continue;
       const early = p.mask & gate.early;
       if (!afterRefusal.has(early)) afterRefusal.set(early, p);
     }
-    const stopNo = afterRefusal.get(0)!;
+    const stopNo = afterRefusal.get(0n)!;
     const stopYes = plans.find(p => !p.second && p.pending === gate.term && !(p.mask & gate.early) &&
       p.outlay + gate.cost <= cash && p.net > stopNo.net) ?? stopNo;
     const stopAll = down(expected(gate, stopYes, stopNo));
-    const seen = new Set<number>();
+    const seen = new Set<bigint>();
     for (const yes of plans) {
       if (yes.second || yes.pending !== gate.term || yes.outlay + gate.cost > cash) continue;
       const early = yes.mask & gate.early;
@@ -273,7 +476,7 @@ function pricePair(gates: Gate[], plans: Plan[], cash: bigint) {
   if (cost > cash) return;
   const low = Math.max(0, a.passBps + b.passBps - 10000), high = Math.min(a.passBps, b.passBps);
   type Outcomes = [Plan, Plan, Plan, Plan];
-  const available = new Map<number, Partial<Outcomes>>();
+  const available = new Map<bigint,Partial<Outcomes>>();
   for (const plan of plans) {
     if (cost + plan.outlay > cash) continue;
     const throughSecond = plan.mask & b.early;
@@ -285,7 +488,7 @@ function pricePair(gates: Gate[], plans: Plan[], cash: bigint) {
   const branch = (no: Plan, yes: Plan) => ({ no, yes, gain: yes.net - no.net,
     outlay: no.outlay > yes.outlay ? no.outlay : yes.outlay });
   type Branch = ReturnType<typeof branch>;
-  const choices = new Map<number,{ refused: Branch[]; accepted: Branch[] }>();
+  const choices = new Map<bigint,{ refused: Branch[]; accepted: Branch[] }>();
   for (const [throughSecond, [neither, first, second, both]] of available) {
     const common = throughSecond & a.early;
     const pair = choices.get(common) ?? { refused: [], accepted: [] };
@@ -294,7 +497,7 @@ function pricePair(gates: Gate[], plans: Plan[], cash: bigint) {
     choices.set(common, pair);
   }
 
-  let best: { payoffs: Outcomes; score: bigint; upper: bigint; outlay: bigint; common: number } | undefined;
+  let best: { payoffs: Outcomes; score: bigint; upper: bigint; outlay: bigint; common: bigint } | undefined;
   // Moving probability from the two single grants to both and neither
   // changes expected net by the difference in gains from the second grant.
   // For each refusal path, accepted paths split at that gain. On either
@@ -354,9 +557,17 @@ function describeWait(option: Option, immediate: Plan, plans: Plan[]) {
 export function productionProposal(data: Operations, m: AcceptedMandate, now: number, cash: bigint | null,
   nodeLimit = 32768, reconsideredAfter?: string): StrategyProposal | undefined {
   if (!m.period || !m.basis || cash === null || cash < 0n || now >= Date.parse(data.validUntil)) return;
-  const { plans, gates, buyer, ...search } = portfolios(data, m, now, cash, nodeLimit);
-  const open = plans.filter(p => !p.pending);
-  const immediate = open[0]!, direct = open.find(p => p.jobs.every(j => "ship" in j))!;
+  const { plans, gates, buyer, optimized, componentCount: _, upperBound: _bound, ...search } = portfolios(data, m, now, cash, nodeLimit);
+  const open = plans.includes(idle) ? plans.filter(p => !p.pending) : [...plans.filter(p => !p.pending), idle];
+  const immediate = open[0]!;
+  const fallback = (options: NonNullable<Parameters<typeof portfolios>[7]>, fits: (p: Plan) => boolean) => {
+    if (!optimized || fits(immediate) || !search.complete) return open.find(fits)!;
+    const result = portfolios(data, m, now, cash, nodeLimit - search.visited, false, false, options);
+    search.visited += result.visited;
+    search.complete &&= result.complete;
+    return result.plans[0]!;
+  };
+  const direct = fallback({ direct: true }, p => p.jobs.every(j => "ship" in j));
   const option = search.complete && gates.length ? priceWait(gates, plans, cash) : undefined;
   const single = option && describeWait(option, immediate, plans);
   const prior = single?.preferred ? fixed(single.expected) : immediate.net;
@@ -392,16 +603,16 @@ export function productionProposal(data: Operations, m: AcceptedMandate, now: nu
   let threshold: ProductionReview["threshold"];
   for (const {sku, units} of requiredStock) {
     const fits = (p: Plan) => (p.needs.get(sku) ?? 0) < units;
-    const fallback = open.find(fits)!;
+    const below = fallback({ stock: { sku, units: units - 1 } }, fits);
     const other = search.complete && gates.length ? priceWait(gates,plans.filter(fits),cash) : undefined;
     const together = search.complete && gates.length === 2 ? pricePair(gates, plans.filter(fits), cash) : undefined;
-    const contingent = together && down(together.score) > fallback.net && (!other || down(together.score) > down(other.score))
+    const contingent = together && down(together.score) > below.net && (!other || down(together.score) > down(other.score))
       ? { term: "both checks", expected: decimal(down(together.score)) }
-      : other && down(other.score) > fallback.net
+      : other && down(other.score) > below.net
       ? { term: other.gate.term, expected: decimal(down(other.score)) } : undefined;
-    const loss = fixed(value) - (contingent ? fixed(contingent.expected) : fallback.net);
+    const loss = fixed(value) - (contingent ? fixed(contingent.expected) : below.net);
     if (!threshold || loss > fixed(threshold.atRisk))
-      threshold = { sku, units, ifShort: describe(fallback), contingent, atRisk: decimal(loss) };
+      threshold = { sku, units, ifShort: describe(below), contingent, atRisk: decimal(loss) };
   }
   const preferred = describe(chosen);
   const flows = data.movements.flatMap(line => {
@@ -413,7 +624,7 @@ export function productionProposal(data: Operations, m: AcceptedMandate, now: nu
   // Compare with the best schedule that does not require the right. Require
   // the full gross charge to fit cash even if every expected receipt fails.
   const rights = search.complete && !joint && !wait?.preferred ? preferred.terms.map(id => {
-    const outside = open.find(p => !p.jobs.some(j => j.term === id))!;
+    const outside = fallback({ without: id }, p => !p.jobs.some(j => j.term === id));
     const fee = fixed(data.terms.find(t => t.id === id)!.accessFee ?? "0");
     const advantage = chosen.net - outside.net, room = cash - chosen.outlay;
     return { id, fee: decimal(fee), without: decimal(outside.net), displaced: describe(outside).orders,
@@ -441,14 +652,15 @@ export function productionProposal(data: Operations, m: AcceptedMandate, now: nu
   const found = larger?.complete ? compareExchange(m,data,larger.plans,describe,now,cash,ceiling,fixed(value),left-larger.visited,
     joint || wait?.preferred ? undefined : { outlay: immediate.outlay, firstUse: preferred.firstUse }) : undefined;
   const exchangeSearch = larger && { visited: larger.visited + (found?.visited ?? 0), complete: !!found?.complete };
-  const production: ProductionReview = { ...search, ...(data.checks && { checks:data.checks }), exchange: found?.exchange, exchangeSearch, flows, rights, joint, otherCheck, missingBuyer, missingInput, inputSearch, reconsideredAfter, versions: data.versions, expires: nextOperatingCut(data, now),
-    direct: describe(direct), immediate: describe(immediate), preferred, threshold, requiredStock, wait,
+  const production: ProductionReview = { ...search, ...(data.checks && { checks:data.checks }), exchange: found?.exchange, exchangeSearch, flows,
+    rights: search.complete ? rights : [], joint, otherCheck, missingBuyer, missingInput, inputSearch, reconsideredAfter, versions: data.versions, expires: nextOperatingCut(data, now),
+    direct: describe(direct), immediate: describe(immediate), preferred, threshold: optimized && !search.complete ? undefined : threshold, requiredStock, wait,
     alternative: describe(joint || wait?.preferred ? immediate : open[1] ?? idle) };
   const first = preferred.batches[0];
   const lever = joint?.later ? "Compare two checks with different reply dates"
     : joint ? "Compare two concurrent rights checks" : first ? "Run " + first + " for " + preferred.orders.length + " orders"
     : preferred.orders.length ? "Fill from existing stock" : "Keep stock uncommitted";
-  const countTest = threshold ? "Check for at least " + threshold.units + " free units of " + threshold.sku +
+  const countTest = production.threshold ? "Check for at least " + production.threshold.units + " free units of " + production.threshold.sku +
     ". Below that, reprice the remaining orders." : "Verify missing inputs, current terms and all-in cost.";
   const condition = joint?.later
     ? "Verify both terms. Only the first reply can change work through " + joint.later.decisionAt +

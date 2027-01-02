@@ -139,9 +139,30 @@ export const MissionOrganization = z.object({
   mode: z.enum(["pooled", "parallel", "delegated"]), missingVerifierDigest: digest.optional(), reason: key, groups: z.array(InvestigationGroup).min(1).max(64),
 }).strict();
 export type Organization = z.infer<typeof MissionOrganization>;
+export const ReportingPerimeter = z.strictObject({
+  includedEntityIds: z.array(uuid).min(1).max(64),
+  excludedEntityIds: z.array(uuid).max(64),
+  consolidationBasis: z.string().trim().min(1).max(256).optional(),
+}).refine(scope => {
+  const all = [...scope.includedEntityIds, ...scope.excludedEntityIds].map(id => id.toLowerCase());
+  return new Set(all).size === all.length;
+}, "Companies must be unique and cannot be both included and excluded.");
+
+export const ReviseReportingPerimeter = z.strictObject({
+  ...ReportingPerimeter.shape, expectedRevision: z.int().positive().optional(),
+}).refine(scope => ReportingPerimeter.safeParse({
+  includedEntityIds: scope.includedEntityIds, excludedEntityIds: scope.excludedEntityIds,
+  consolidationBasis: scope.consolidationBasis,
+}).success, "Companies must be unique and cannot be both included and excluded.");
+
 export const MissionRevision = z.object({
   version: z.literal(MISSION_EVENT_VERSION), mandate: MandateV1, revision: z.number().int().positive(),
   generation: z.number().int().positive(), ownerId: uuid,
+  reporting_perimeter: ReportingPerimeter.optional(),
+  perEntityFinance: z.strictObject({ companyId: uuid, netProfit: MoneyRange.nullable() }).optional(),
+  holdBaseline: z.strictObject({
+    incrementalProfit: z.literal("0"), baselineProfit: Amount.nullable(), opportunityCost: Amount.nullable(),
+  }).optional(),
   organization: MissionOrganization.optional(),
   missingRead: z.object({ failedStepId: uuid, staffingDigest: digest }).strict().optional(),
   policy: MissionPolicy.optional(), capacity: CapacityDecision.optional(),
@@ -176,6 +197,9 @@ export const MissionRevision = z.object({
   readId: uuid.nullable(), next: Investigation, pending: z.array(Investigation).max(8),
 }).strict().superRefine((r, ctx) => {
   const m = r.mandate, s = r.source;
+  if (r.perEntityFinance && (!r.reporting_perimeter?.includedEntityIds.includes(r.perEntityFinance.companyId) ||
+      r.perEntityFinance.companyId !== m.basis?.companyId || r.measures.netProfit !== null))
+    ctx.addIssue({ code: "custom", message: "Unbound per-company finance" });
   if (r.organization) {
     const o = r.organization, keys = o.groups.flatMap(g => g.keys);
     if (o.readId !== r.readId || o.ownerId !== r.ownerId || o.generation !== r.generation ||

@@ -1847,5 +1847,18 @@ export const UNIFORM_SOURCE_PATHS=[
   "finnor-os/packages/orchestration/src/centropy-world/staffing.ts",
   "finnor-os/packages/orchestration/src/centropy-world/statement.ts",
   "finnor-os/packages/orchestration/src/centropy-world/visibility.ts",
-  "finnor-os/packages/orchestration/src/mandate-dispatch.ts"
+  "finnor-os/packages/orchestration/src/mandate-dispatch.ts",
+  "finnor-os/packages/memory/src/bitemporal-epistemic-store.ts",
+  "finnor-os/packages/orchestration/src/execution/accountability.ts",
+  "finnor-os/packages/orchestration/src/execution/broker.ts",
+  "finnor-os/packages/orchestration/src/execution/capability.ts",
+  "finnor-os/packages/orchestration/src/execution/index.ts",
+  "finnor-os/packages/orchestration/src/execution/outbox.ts",
+  "finnor-os/packages/orchestration/src/execution/postgres-destination.ts",
+  "finnor-os/packages/orchestration/src/execution/reservation.ts",
+  "finnor-os/packages/orchestration/src/execution/revocation.ts",
+  "finnor-os/packages/orchestration/src/execution/saga.ts",
+  "finnor-os/packages/orchestration/src/execution/store.ts",
+  "finnor-os/packages/orchestration/src/portfolio-relaxation.ts",
+  "src/components/centropy/thread/MandateScope.tsx"
 ] as const;

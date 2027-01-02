@@ -43,14 +43,14 @@ export function evidenceDutiesFor(value: MandateRevision): Requirement[] {
   }));
 }
 
-export async function appendMandateRevisionTx(client: PoolClient, value: MandateRevision, inspected = false) {
+export async function appendMandateRevisionTx(client: PoolClient, value: MandateRevision, inspected = false, scopeReplacesBasis = false) {
   const limit = dutyLimit(value);
   const assign = (d: MandateRevision["next"]) => ({ ...d, ownerId: value.ownerId,
     expiresAt: earliest([limit, d.expiresAt ?? limit]) });
   const r = MissionRevision.parse({ ...value, next: assign(value.next), pending: value.pending.map(assign),
     evidenceDuties: evidenceDutiesFor(value) });
   const m = r.mandate;
-  const args = [m.tenantId, m.workId, m.loopId, m.workInputId, r.ownerId, r.revision, r.generation, JSON.stringify(r)];
+  const args = [m.tenantId, m.workId, m.loopId, m.workInputId, r.ownerId, r.revision, r.generation, JSON.stringify(r), scopeReplacesBasis];
   // Bind the actual original input, owner, immutable goal and finite grant.
   // Neither a redirect nor a newly active employee can re-base these.
   const result = await client.query(`INSERT INTO finnor_os.work_mandate_revisions
@@ -76,7 +76,12 @@ export async function appendMandateRevisionTx(client: PoolClient, value: Mandate
         AND (prior.body#>'{mandate,period}'='null'::jsonb OR prior.body#>'{mandate,period}'=$8::jsonb#>'{mandate,period}')
         AND (prior.body#>'{mandate,basis}'='null'::jsonb OR
              (nullif($8::jsonb#>'{mandate,basis}','null'::jsonb)-ARRAY['availableCash','fiscalYears']) @>
-             (nullif(prior.body#>'{mandate,basis}','null'::jsonb)-ARRAY['availableCash','fiscalYears'])))
+             (nullif(prior.body#>'{mandate,basis}','null'::jsonb)-ARRAY['availableCash','fiscalYears']) OR
+             ($9::boolean AND $8::jsonb#>'{mandate,basis}'='null'::jsonb
+              AND $8::jsonb#>>'{event}'='observed'
+              AND jsonb_typeof($8::jsonb#>'{reporting_perimeter,includedEntityIds}')='array'
+              AND NOT (($8::jsonb#>'{reporting_perimeter,includedEntityIds}') ?
+                  lower(prior.body#>>'{mandate,basis,companyId}')))))
     RETURNING revision`, args);
   if (result.rowCount !== 1) throw new Error("Mandate origin or current owner changed");
   const cursor = await client.query(`INSERT INTO finnor_os.work_mandate_watches AS w

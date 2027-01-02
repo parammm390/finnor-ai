@@ -52,6 +52,11 @@ describe('S7 founder field-test attribution ledger E2E proof', () => {
       const report = JSON.parse(bytes.toString());
       expect(report.results.length).toBeGreaterThanOrEqual(8);
       expect(report.results.every((r: { status: string }) => r.status === 'PASS')).toBe(true);
+      expect(report.results).toContainEqual(expect.objectContaining({
+        name: 'reject-backdated-prospective-mandate-by-database-clock',
+        status: 'PASS',
+        observed: { status: 409, code: 'ECONOMIC_PREREGISTRATION_DEADLINE_PASSED' },
+      }));
       expect(report.sourcesUnchanged).toBe(true);
       expect(report.qualification).toBe('LOCAL_DISPOSABLE_TEST_EVIDENCE_FIELD_GATE_OPEN');
       console.log(

@@ -22,6 +22,33 @@ const value = MissionRevision.parse({
 })
 
 describe("Current mandate on Work", () => {
+  it("labels per-company evidence without counting it as mandate profit", () => {
+    const scoped = {
+      ...value, reporting_perimeter: { includedEntityIds: [id(6), id(7)], excludedEntityIds: [] },
+      mandate: { ...value.mandate, basis: { companyId: id(6), reportingEntityId: id(6),
+        perimeter: "Standalone", accountingBasis: "accrual", currency: "USD" } },
+      perEntityFinance: { companyId: id(6), netProfit: { lower: "1200", upper: "1200" } },
+    }
+    const ui = renderToStaticMarkup(<MandateProgress value={MissionRevision.parse(scoped)} />)
+    expect(ui).toContain("Per-company finance · USD 1,200")
+    expect(ui).toContain("Consolidation has not been verified")
+    expect(ui).toContain("Verified net profit · Unavailable")
+    expect(MissionRevision.safeParse({ ...scoped, perEntityFinance: { companyId: id(8), netProfit: null } }).success).toBe(false)
+  })
+  it("puts the exact target, applicable period, constraints and scope decision first", () => {
+    const ui = renderToStaticMarkup(<MandateProgress value={MissionRevision.parse({
+      ...value, unknowns: ["company and reporting perimeter"],
+      mandate: { ...value.mandate, reportingCurrency: "INR", intent: { ...value.mandate.intent, target: "10000000" } },
+      policy: { version: 1, epoch: 1, inputId: id(3), instruction: "Keep prices fixed.", frozen: ["pricing"] },
+      holdBaseline: { incrementalProfit: "0", baselineProfit: "100", opportunityCost: null },
+    })} />)
+    expect(ui).toContain("₹1,00,00,000 (INR 10,000,000)")
+    expect(ui).toContain("Prices fixed")
+    expect(ui).toContain("2027-01-04 00:00:00 UTC")
+    expect(ui).toContain("Which companies count toward this target?")
+    expect(ui).toContain("Do nothing (hold baseline)")
+    expect(ui).toContain("Not estimated")
+  })
   it("keeps quotes separate from authority and drops conflicting revisions and invalid terms", () => {
     const advice = { revision: value.revision, decision: "investigate", selected: "verify", permissionFor: null,
       validUntil: Date.parse(period.endAt), executionAuthorityGranted: false, reservation: null } as const

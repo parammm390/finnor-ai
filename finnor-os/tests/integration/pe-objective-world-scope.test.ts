@@ -5835,6 +5835,84 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
       if (future) expect(next.method.content).not.toContain(version.versionId);
     }
   }, 120_000);
+  it("saves a versioned company perimeter without creating a chat input or counting profit", async () => {
+    const { workId } = (await http.request("actions", { instruction: portfolioSentence,
+      channel: "text", idempotencyKey: randomUUID(), activeContext: context(fund) })).body;
+    const path = "works/" + workId + "/mandate-scope";
+    expect((await http.read(path, "other")).status).toBe(404);
+    const { status, body } = await http.read(path);
+    expect(status, JSON.stringify(body)).toBe(200);
+    expect(body.scope).toBeNull();
+    expect(body.companies).toEqual(expect.arrayContaining([expect.objectContaining({ id: companyId })]));
+    const selection = { includedEntityIds: [companyId], excludedEntityIds: [], consolidationBasis: "Standalone",
+      expectedRevision: body.revision };
+    expect((await http.request(path, { ...selection, excludedEntityIds: [companyId] })).status).toBe(400);
+    expect((await http.request(path, { ...selection, includedEntityIds: [randomUUID()] })).status).toBe(404);
+    expect((await http.request(path, selection, "other")).status).toBe(404);
+    const saved = await http.request(path, selection);
+    expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+    expect(saved.body.revision).toBe(body.revision + 1);
+    expect((await http.request(path, selection)).status).toBe(409);
+    const rows = await missionRows(workId);
+    expect(rows.at(-1)).toMatchObject({ reporting_perimeter: saved.body.scope,
+      mandate: { workInputId: rows[0].mandate.workInputId }, measures: { netProfit: null }, selected: [] });
+    expect((await http.read(path)).body.scope).toEqual(saved.body.scope);
+    expect((await admin.query(`SELECT dirty FROM finnor_os.work_mandate_watches WHERE tenant_id=$1 AND work_id=$2`,
+      [tenantId, workId])).rows[0]?.dirty).toBe(true);
+    expect((await http.read("works/" + workId)).body.work?.mandateProgress?.revision).toBe(saved.body.revision);
+    const { stageCanvasCut } = await import("../../../src/components/centropy/canvas/canvas-read-cut");
+    const canvasSelection = { root: null, workId, icCaseId: null };
+    const loadCanvas = () => http.request("company-brain/canvas-cut", canvasSelection);
+    for (const read of [await loadCanvas(), await loadCanvas()]) {
+      expect(read.status).toBe(200);
+      expect(read.body.manifest.unavailable).not.toContain("work");
+      const canvas = await stageCanvasCut(read.body, canvasSelection, { tenantId, employeeId: actorId });
+      expect(canvas.work?.mandateProgress).toMatchObject({
+        revision: saved.body.revision, reporting_perimeter: saved.body.scope, proposals: [], selected: [],
+      });
+    }
+  });
+
+  it("retains accrual evidence for standalone and multiple companies and accepts a replacement company's evidence", async () => {
+    const replacement = randomUUID();
+    await admin.query(`INSERT INTO finnor_os.external_organizations(id,tenant_id,organization_key,name,kind)
+      VALUES($1,$2,$3,'Replacement company','other')`, [replacement, tenantId, randomUUID()]);
+    const { workId } = (await http.request("actions", { instruction: portfolioSentence,
+      channel: "text", idempotencyKey: randomUUID(), activeContext: context(fund) })).body;
+    const origin = (await missionRows(workId))[0].mandate;
+    const path = `works/${workId}`;
+    const scope = (ids: string[], consolidationBasis = "Standalone") => http.request(path + "/mandate-scope", {
+      includedEntityIds: ids, excludedEntityIds: [], consolidationBasis,
+    });
+    const record = (id: string, expectedSequence: number) => http.request(path + "/objective", {
+      command: "record_evidence", expectedRevision: 1, expectedSequence,
+      profile: { version: 1, workInputId: origin.workInputId, root: fund,
+        basis: { ...operatingFacts(origin.period), companyId: id, reportingEntityId: id } },
+    });
+    const progress = async () => (await http.read(path)).body.work?.mandateProgress;
+    expect((await scope([companyId])).status).toBe(200);
+    const first = await record(companyId, 0);
+    expect(first.status, JSON.stringify(first.body)).toBe(201);
+    await driveMission(workId);
+    expect((await missionRows(workId)).at(-1).mandate.basis.companyId).toBe(companyId);
+    expect(await progress()).toMatchObject({ mandate: { basis: { companyId, accountingBasis: "accrual" } } });
+
+    expect((await scope([companyId], "Consolidated")).status).toBe(200);
+    expect(await progress()).toMatchObject({ perEntityFinance: { companyId }, measures: { netProfit: null } });
+
+    expect((await scope([companyId, replacement])).status).toBe(200);
+    expect(await progress()).toMatchObject({ mandate: { basis: { companyId, accountingBasis: "accrual" } },
+      perEntityFinance: { companyId, netProfit: null }, measures: { netProfit: null } });
+
+    expect((await scope([replacement])).status).toBe(200);
+    expect((await missionRows(workId)).at(-1).mandate.basis).toBeNull();
+    expect((await record(companyId, 1)).status).toBe(404);
+    const submitted = await record(replacement, 1);
+    expect(submitted.status, JSON.stringify(submitted.body)).toBe(201);
+    expect(await progress()).toMatchObject({ evidenceSequence: 2,
+      mandate: { basis: { companyId: replacement, accountingBasis: "accrual" } }, measures: { netProfit: null } });
+  });
+
   it("finds recurring repairs in a scoped register during an ordinary fund review and retracts stale options", async () => {
     const { createEvidenceSource, appendEvidenceVersion } = await import("../../packages/memory/src/evidence");
     const source = await createEvidenceSource(tenantId, { sourceKey: randomUUID(), sourceType: "export", title: "May exceptions" });
@@ -6047,9 +6125,7 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     expect(last.policy).toMatchObject({ instruction, epoch: 2, frozen: ["acquisitions"] });
     expect(last.mandate.basis).toMatchObject(basis);
     expect(last.selected).toEqual(["record/rates"]);
-    expect(last.proposals.find((p: {key:string}) => p.key === "record/structure").objections).toContain("Frozen by the current owner");
-    expect(last.proposals.filter((p: {objections:string[]}) => p.objections.includes("Frozen by the current owner")))
-      .toEqual([expect.objectContaining({ key: "record/structure" })]);
+    expect(last.proposals.some((p: {key:string}) => p.key === "record/structure")).toBe(false);
     expect(last.proposals.find((p: {key:string}) => p.key === "hypothesis/price"))
       .toMatchObject({ activity: "pricing", projectedNet: null, objections: expect.arrayContaining(["No costed eligible cohort"]) });
     expect(last.uncovered).toBe("988000000000");

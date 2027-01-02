@@ -1,11 +1,13 @@
 /** Authenticated S7 owner. Submitted references are resolved from their actual
  * protected owner; caller JSON never supplies signatures or maturity authority. */
 import type { EconomicRef, OutcomeEstimand, EconomicAssignment, EconomicAccountingSubmission, EconomicEvidenceResolution, EconomicAssessmentInput, EconomicBenchmarkRegistration, EconomicAssessment, S7ModelComputeInvocation } from '../../shared-types/src/economic-attribution';
+import { z } from 'zod';
 import { assessBenchmarkFeasibility, parseOutcomeEstimand, parseEconomicAccountingSubmission, parseEconomicBenchmarkRegistration, assessEconomicAttribution, assessEconomicBenchmark, collectEconomicRefs, economicHash, EconomicContractError, parseEconomicAssessmentInput, parseEconomicBenchmarkInput, immutableEconomic } from '../../epistemic-runtime/src/economic-attribution';
 import { resolveEconomicOwnerReference, ownerTransportRoute, readOwnerTransportEvent, readOwnerTransportExecutionHandoff } from '../../governed-execution/src/owner-transport';
 import { LedgerFault } from '../../governed-execution/src/protocol';
-import { economicActor, persistEconomicRecord, readEconomicReplay, readStoredEconomicRecord, listStoredEconomicHistory, economicHistoryManifest, ECONOMIC_MONETARY_NOTICE_KINDS, economicHistoryHasNewNotices, type EconomicRecordKind } from './economic-store';
+import { economicActor, persistEconomicRecord, readEconomicReplay, readStoredEconomicRecord, listStoredEconomicHistory, economicHistoryManifest, ECONOMIC_MONETARY_NOTICE_KINDS, economicHistoryHasNewNotices, appendStoredFinanceCustody, readStoredFinanceCustody, type EconomicRecordKind, type FinanceCustodyCredential, type FinanceCustodyWrite } from './economic-store';
 import type { PeMutationContext } from './types';
+import type { HundredXScorecardInput } from '../../orchestration/src/mandate-finance';
 const same = (a: unknown, b: unknown) => economicHash(a) === economicHash(b);
 const fail = (code: string): never => { throw new EconomicContractError(code); };
 const identity = (ctx: PeMutationContext) => ({ semanticOwner: 'S7', tenantId: ctx.auth.tenantId, principalId: economicActor(ctx) });
@@ -133,6 +135,104 @@ export const readEnterpriseEconomicHistory = (ctx: PeMutationContext, input: {
     estimandId: string;
     knowledgeAt?: string;
 }) => listStoredEconomicHistory(ctx, input.estimandId, input.knowledgeAt);
+
+const financeProofRef = z.strictObject({
+    owner:z.string().min(1).max(200), id:z.string().min(1).max(4096),
+    version:z.string().min(1).max(200), contentDigest:z.string().regex(/^[a-f0-9]{64}$/),
+});
+
+async function financeCustodyRegistration(ctx:PeMutationContext, registrationId:string) {
+    const registration = await readStoredEconomicRecord(ctx,registrationId);
+    const raw = registration.payload.mandate as {schema?:string} | undefined;
+    if (registration.kind !== 'PREREGISTRATION' || registration.payload.mode !== 'PROSPECTIVE' ||
+        raw?.schema !== 'finnor.field-test-mandate.v1' || typeof registration.event.rightsRef !== 'string')
+        throw new LedgerFault(404,'ECONOMIC_CONTEXT_UNAVAILABLE');
+    const { parseFieldTestMandate } = await import('../../epistemic-runtime/src/field-test-attribution');
+    const mandate = parseFieldTestMandate(raw);
+    if (!(Date.parse(mandate.registeredAt) <= Date.parse(registration.knowledgeAt) &&
+        Date.parse(registration.knowledgeAt) < Date.parse(mandate.periodStartAt)))
+        throw new LedgerFault(409,'FINANCE_CUSTODY_REGISTRATION_NOT_PROSPECTIVE');
+    return {registration,mandate,rightsRef:registration.event.rightsRef};
+}
+
+export function financeCustodyAttestation(tenantId:string, registrationRef:EconomicRef, command:FinanceCustodyWrite) {
+    return {schema:'finnor.s7.finance-custody-attestation.v1',tenantId,registrationRef,command};
+}
+
+export async function appendEnterpriseFinanceCustody(ctx:PeMutationContext, input:{
+    registrationId:string; command:unknown; proofRef?:EconomicRef;
+}) {
+    if (ctx.auth.role !== 'owner') throw new LedgerFault(404,'ECONOMIC_CONTEXT_UNAVAILABLE');
+    const {economicCustodyOpening,economicCustodyCommand} = await import('../../orchestration/src/mandate-finance');
+    const parsed = z.union([economicCustodyOpening,economicCustodyCommand]).safeParse(input.command);
+    if (!parsed.success) throw new LedgerFault(400,'FINANCE_CUSTODY_COMMAND_INVALID');
+    const command = parsed.data;
+    const {registration,mandate,rightsRef} = await financeCustodyRegistration(ctx,input.registrationId);
+    const proofRequired = command.kind === 'OPEN' || command.kind === 'ENDORSE' || command.kind === 'WITHDRAW';
+    if (proofRequired !== (input.proofRef !== undefined))
+        throw new LedgerFault(400,'FINANCE_CUSTODY_PROOF_REQUIRED_OR_UNEXPECTED');
+    let credential:FinanceCustodyCredential | null = null;
+    async function verify(ref:EconomicRef, principalId:string) {
+        const checked = await resolveEconomicOwnerReference(identity(ctx),ref,{
+            purpose:'CONSUMER',rightsRef,allowedPrincipalIds:[principalId],
+        });
+        if (checked.protectionDomain !== 'REVIEWED_PROTECTED_DOMAIN')
+            throw new LedgerFault(409,'FINANCE_CUSTODY_PROTECTED_PROOF_REQUIRED');
+        return checked;
+    }
+    if (proofRequired) {
+        let principalId:string;
+        if (command.kind === 'OPEN') {
+            const {scope,issuers} = command;
+            if (scope.reportingEntityId !== mandate.reportingEntityId || scope.currency !== mandate.currency ||
+                Date.parse(scope.periodStartAt) !== Date.parse(mandate.periodStartAt) ||
+                Date.parse(scope.periodEndAt) !== Date.parse(mandate.periodEndAt) ||
+                Object.values(issuers).includes(scope.actingAgentId) || issuers.COMPARATOR === issuers.CLOSE ||
+                issuers.JOURNAL !== issuers.CLOSE)
+                throw new LedgerFault(409,'FINANCE_CUSTODY_PERIMETER_INVALID');
+            await Promise.all([verify(mandate.independentFinanceReviewerRef,issuers.CLOSE),
+                verify(mandate.independentCausalReviewerRef,issuers.COMPARATOR)]);
+            principalId = issuers.CLOSE;
+        } else {
+            const book = await readStoredFinanceCustody(ctx,registration.ref.id);
+            if (!book) throw new LedgerFault(404,'ECONOMIC_CONTEXT_UNAVAILABLE');
+            const {scope,issuers} = book.opening;
+            principalId = command.endorserPrincipalId;
+            if (principalId === scope.actingAgentId) throw new LedgerFault(409,'FINANCE_SELF_ENDORSEMENT');
+            if (command.kind === 'ENDORSE' ? issuers[command.purpose] !== principalId : !Object.values(issuers).includes(principalId))
+                throw new LedgerFault(409,'FINANCE_CUSTODY_ENDORSER_NOT_DESIGNATED');
+        }
+        const parsedRef = financeProofRef.safeParse(input.proofRef);
+        if (!parsedRef.success) throw new LedgerFault(400,'FINANCE_CUSTODY_PROOF_INVALID');
+        const ref = parsedRef.data;
+        const verified = await verify(ref,principalId);
+        if (!same(economicSourceContent(verified),financeCustodyAttestation(ctx.auth.tenantId,registration.ref,command)) ||
+            !(Date.parse(verified.receipt.appendAt) >= Date.parse(command.at)))
+            throw new LedgerFault(409,'FINANCE_CUSTODY_PROOF_BINDING_INVALID');
+        credential = {ref,principalId:verified.receipt.principalId,receiptId:verified.receipt.identity,
+            receiptDigest:verified.receipt.checkpointDigest,appendAt:verified.receipt.appendAt};
+    }
+    return appendStoredFinanceCustody(ctx,{registrationId:registration.ref.id,command,credential});
+}
+
+export async function readEnterpriseFinanceCustody(ctx:PeMutationContext, input:{registrationId:string}) {
+    const {registration} = await financeCustodyRegistration(ctx,input.registrationId);
+    const book = await readStoredFinanceCustody(ctx,registration.ref.id);
+    if (!book) throw new LedgerFault(404,'ECONOMIC_CONTEXT_UNAVAILABLE');
+    return {registrationRef:registration.ref,head:book.head,...book.state,executionAuthorityGranted:false as const};
+}
+
+export async function previewEnterpriseHundredXScorecard(input: HundredXScorecardInput) {
+    const { evaluateHundredXScorecard } = await import('../../orchestration/src/mandate-finance');
+    return {
+        schema: 'finnor.s7.hundred-x-preview.v1' as const,
+        purpose: 'DIAGNOSTIC_ONLY' as const,
+        scorecard: evaluateHundredXScorecard(input),
+        qualificationGranted: false as const,
+        executionAuthorityGranted: false as const,
+    };
+}
+
 export async function appendEnterpriseEconomicRecord(ctx: PeMutationContext, input: {
     kind: Extract<EconomicRecordKind, 'SOURCE' | 'ASSIGNMENT' | 'EXPOSURE' | 'MEASUREMENT' | 'VALUATION' | 'COST' | 'CORRECTION' | 'INVALIDATION'>;
     estimandRefId: string;

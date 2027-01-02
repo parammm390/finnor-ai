@@ -2,6 +2,66 @@ import { useState } from "react"
 import { replayRecipe, switchScenarios, type RepairFinding } from "../../../../finnor-os/packages/shared-types/src/repair-rule"
 import type { ResearchSignal } from "../../../../finnor-os/packages/shared-types/src/mission-ports"
 import type { WorkAggregateView } from "../product/contracts"
+import { MandateScope } from "./MandateScope"
+
+const constraintLabels = {
+  pricing: "Prices fixed", acquisitions: "No acquisitions", procurement: "Procurement paused",
+  capacity: "Capacity fixed", contact: "No outreach", other: "Confirm limits before acting",
+} as const
+
+function amountLabel(amount: string | null, currency: string | null) {
+  if (amount === null) return "Unavailable"
+  const [whole, fraction] = amount.split(".")
+  const tail = fraction ? "." + fraction : ""
+  const iso = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",") + tail
+  if (currency !== "INR") return [currency, iso].filter(Boolean).join(" ")
+  const indian = whole.replace(/\B(?=(?:\d{2})*\d{3}$)/g, ",") + tail
+  return "₹" + indian + " (INR " + iso + ")"
+}
+
+function exactTime(instant: string) {
+  return new Date(instant).toISOString().replace("T", " ").replace(/(?:\.000)?Z$/, " UTC")
+}
+
+type Progress = NonNullable<WorkAggregateView["mandateProgress"]>
+
+function DecisionCard({ value, money }: { value: Progress; money: (amount: string | null) => string }) {
+  const [assumeNoBenefit, setAssumeNoBenefit] = useState(false)
+  const { decisionRead, next, holdBaseline } = value
+  const option = value.proposals.find(p => p.key === decisionRead?.proposalKey) ??
+    value.proposals.find(p => p.key === next.proposalKey) ??
+    value.proposals.find(p => value.selected.includes(p.key))
+  const rival = option?.allocation?.alternative.map(i => value.proposals[i]?.lever).filter(Boolean).join(" + ")
+  const deadline = option?.allocation?.latestStartAt ?? option?.expiresAt ?? next.dueAt ?? next.expiresAt
+  const downside = decisionRead?.pricing?.downsideIfNoUplift ??
+    (option?.estimate ? option.estimate.incrementalCost === "0" ? "0" : "-" + option.estimate.incrementalCost : null)
+  return <section className="ct-mandate-card" aria-label="Decision and evidence">
+    <h3>{option?.lever ?? "What needs checking next?"}</h3>
+    <dl>
+      <dt>What we found</dt><dd>{decisionRead?.observed ?? (option ? "A candidate for investigation, not a verified finding." : "No supported finding yet.")}</dd>
+      {option && <><dt>Source</dt><dd>{option.source}</dd></>}
+      <dt>Why now</dt><dd>{deadline ? "Review before the next deadline." : "No time-sensitive opportunity has been established."}</dd>
+      <dt>Strongest competing explanation</dt><dd>{option?.estimate ? "The apparent gain may have happened without this change." : "No competing explanation is supported yet."}</dd>
+      <dt>What could disprove it</dt><dd>{decisionRead?.pricing?.nextEvidence ?? option?.experiment ?? next.reason}</dd>
+      <dt>Next move</dt><dd>{next.reason}</dd>
+      <dt>Responsible</dt><dd>{!next.ownerId || next.ownerId === value.ownerId ? "Work owner" : "Assigned reviewer"}</dd>
+      <dt>Review by</dt><dd>{deadline ? <time dateTime={deadline}>{exactTime(deadline)}</time> : "No deadline recorded"}</dd>
+    </dl>
+    <h4>Do nothing (hold baseline)</h4>
+    <dl>
+      <dt>Expected profit without a change</dt><dd>{money(holdBaseline?.baselineProfit ?? null)}</dd>
+      <dt>Additional profit from this decision</dt><dd>{money("0")}</dd>
+      <dt>Potential cost of delay</dt><dd>{holdBaseline?.opportunityCost == null ? "Not estimated" : money(holdBaseline.opportunityCost) + " in projected profit forgone"}</dd>
+      {rival && <><dt>Best other option</dt><dd>{rival} · {money(option?.allocation?.alternativeNet ?? null)}</dd></>}
+    </dl>
+    {downside !== null && <fieldset>
+      <legend>What if the expected benefit does not materialize?</legend>
+      <label><input type="checkbox" checked={assumeNoBenefit} onChange={event => setAssumeNoBenefit(event.target.checked)} /> Assume no benefit</label>
+      <p aria-live="polite">Projected additional profit · {money(assumeNoBenefit ? downside : option?.projectedNet ?? null)}</p>
+      <small>Preview only. No decision or record changes.</small>
+    </fieldset>}
+  </section>
+}
 
 function SwitchCosts({ finding }: { finding: RepairFinding }) {
   const [friction, setFriction] = useState("0")
@@ -48,10 +108,11 @@ function RepairSample({ finding }: { finding: NonNullable<ResearchSignal["repair
   </details>
 }
 
-export function MandateProgress({ value, compact = false, advice }: {
+export function MandateProgress({ value, compact = false, advice, onScopeChanged }: {
   value: NonNullable<WorkAggregateView["mandateProgress"]>
   compact?: boolean
   advice?: WorkAggregateView["computeAdvice"]
+  onScopeChanged?: () => void
 }) {
   const quote = advice && advice.revision === value.revision && value.event !== "withdrawn" &&
     value.event !== "verified" && value.event !== "cancel" && value.event !== "interrupt" &&
@@ -77,7 +138,7 @@ export function MandateProgress({ value, compact = false, advice }: {
   const flexibility = internal?.flexibility ?? capacity?.flexibility
   const compared = internal ? value.proposals.find(p => p.key === "capacity/internal") : undefined
   const interval = (v: typeof measures.netProfit | undefined) => !v || v.lower === v.upper ? money(v?.lower ?? null) : money(v.lower) + " to " + money(v.upper)
-  const scope = unknowns.includes("company and reporting perimeter")
+  const scopeMissing = unknowns.includes("company and reporting perimeter")
   const currency = unknowns.includes("reporting currency")
   const review = next.kind === "review" && next.dueAt
   const sources = new Map<string, NonNullable<typeof value.evidenceDuties>>()
@@ -96,14 +157,27 @@ export function MandateProgress({ value, compact = false, advice }: {
       {review && <span className="ct-mandate__review">Next review · <time dateTime={review}>
         {new Date(review).toISOString().slice(0, 16).replace("T", " ")} UTC</time></span>}
     </summary>
+    {!compact && <>
+      <header className="ct-mandate-card ct-mandate-target">
+        <p>{mandate.intent.metric === "incremental_net_profit" ? "Additional net profit" :
+          mandate.intent.metric === "incremental_operating_profit" ? "Additional operating profit" : "Profit metric not set"}</p>
+        <h2>{mandate.intent.target === null ? "Target amount not set" : amountLabel(mandate.intent.target, mandate.reportingCurrency)}</h2>
+        <p>{mandate.period ? <><time dateTime={mandate.period.startAt}>{exactTime(mandate.period.startAt)}</time>
+          {" to "}<time dateTime={mandate.period.endAt}>{exactTime(mandate.period.endAt)}</time>{" (end exclusive)"}</> : "Reporting dates not set"}</p>
+        {!!policy?.frozen.length && <ul>{policy.frozen.map(item => <li key={item}>{constraintLabels[item]}</li>)}</ul>}
+      </header>
+      <MandateScope key={mandate.workId} workId={mandate.workId} onChanged={onScopeChanged} />
+      {value.perEntityFinance && <p>Per-company finance · {interval(value.perEntityFinance.netProfit)}. Consolidation has not been verified; this result does not count toward the target.</p>}
+      <DecisionCard key={value.revision} value={value} money={money} />
+    </>}
     {quote && suggestion && <p aria-label="Compute advice">
       {suggestion}. Recheck before <time dateTime={new Date(quote.validUntil).toISOString()}>
         {new Date(quote.validUntil).toISOString().slice(0, 19).replace("T", " ")} UTC</time>.
       {" "}No budget reserved or execution authorized.
     </p>}
-    {review && (scope || currency) && <p className="ct-mandate__scope">
-      {scope ? "Confirm which company and operations to include" : "Confirm the reporting currency"}
-      {scope && currency ? " and the reporting currency" : ""}.</p>}
+    {review && (compact && scopeMissing || currency) && <p className="ct-mandate__scope">
+      {compact && scopeMissing ? "Confirm which company and operations to include" : "Confirm the reporting currency"}
+      {compact && scopeMissing && currency ? " and the reporting currency" : ""}.</p>}
     {compact && <details><summary>Original instruction</summary><p>{mandate.wording}</p></details>}
     {measures.gap === "0" && value.event !== "verified" &&
       <p>The profit target is covered. Work stays open pending {unknowns[0] ?? "the final settlement checks"}.</p>}

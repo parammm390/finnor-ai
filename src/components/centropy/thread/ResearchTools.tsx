@@ -4,7 +4,7 @@ import { useSourceReview, type ReviewProps } from "./use-source-review"
 
 import { useEffect, useRef, useState } from "react"
 import { z } from "zod"
-import { centropyGet, centropyPost, uploadResearchPdf } from "../lib/api"
+import { CentropyApiError, centropyGet, centropyPost, uploadResearchPdf } from "../lib/api"
 import { userMessage } from "../lib/user-message"
 import { AssistantReplyText } from "./AgentMotion"
 
@@ -19,12 +19,32 @@ const response = z.object({ run: summary.extend({
 type Run = z.infer<typeof response>["run"]
 type Kind = Run["kind"]
 const active = (run: Run | null) => !!run && ["QUEUED", "RUNNING", "WAITING_PROVIDER"].includes(run.status)
-const problem = (run: Run) => run.status === "UNKNOWN" ? "The provider did not confirm the outcome. Check the saved run before trying again."
+const savedStatus = (id: string) => `Check the status of saved run ${id} before retrying.`
+const unavailableCode = (code: unknown) => typeof code === "string" &&
+  /^(?:PUBLIC_BROWSER_DISABLED|(?:PUBLIC_BROWSER|STEEL|PAGEINDEX(?:_INDEX|_RETRIEVE)?)_NOT_CONFIGURED)$/.test(code)
+const retryWhenAvailable = "Research that depends on this provider is paused. Retry when service is available, or continue with authorized workspace reads."
+const providerName = (kind: Kind) => kind === "public_browser" ? "browser provider" : "PDF research provider"
+const problem = (run: Run) => run.status === "UNKNOWN" ? "The provider did not confirm the outcome. " + savedStatus(run.id)
   : run.failureCode === "PROVIDER_DAILY_SUBMISSION_LIMIT" ? "This workspace has used its daily allowance. The provider did not receive another request."
+  : unavailableCode(run.failureCode) ? `The ${providerName(run.kind)} is unavailable. ${retryWhenAvailable}`
   : run.kind === "public_browser" && run.failureCode?.startsWith("STEEL_")
     ? "The browser closed without a verified page. " + (run.failureCode === "STEEL_RESPONSE_FAILED"
       ? "Use a direct link to an approved HTML page without a redirect." : "The session could not read the page.")
   : run.status === "CANCELLED" ? "Request cancelled." : "This run failed. " + (run.failureCode ?? "Check the provider connection.")
+
+function requestProblem(cause: unknown, kind: Kind, savedId: string | undefined, submitting: boolean) {
+  const code = cause instanceof CentropyApiError && cause.details && typeof cause.details === "object" && "code" in cause.details
+    ? cause.details.code : undefined
+  if (unavailableCode(code) || cause instanceof CentropyApiError && cause.retryable) {
+    const state = savedId ? savedStatus(savedId) : submitting
+      ? "No saved run could be confirmed for this request." : "Could not load any saved run."
+    const service = unavailableCode(code) ? `The ${providerName(kind)} is unavailable.` : `Could not reach or confirm a response from the ${providerName(kind)}.`
+    return `${state} ${service} ${retryWhenAvailable}`
+  }
+  return userMessage(cause, savedId ? `Could not refresh the run. ${savedStatus(savedId)}` : submitting
+    ? "No saved run could be confirmed. Review the request and retry, or continue with authorized workspace reads."
+    : "Could not load any saved run. Try again when the research service is available.")
+}
 const safeUrl = z.string().url().refine(value => {
   try { const url = new URL(value); return url.protocol === "https:" && !url.username && !url.password && !url.port }
   catch { return false }
@@ -67,8 +87,8 @@ function useRun(kind: Kind) {
         if (control.signal.aborted) return
         set(value)
         if (active(value) && Date.parse(value.deadlineAt) + 15_000 < Date.now())
-          note("The run is overdue. Check its saved status before retrying.")
-      }).catch(() => { if (!control.signal.aborted) note("Could not refresh the run. Check its saved status.") })
+          note("The run is overdue. " + savedStatus(value.id))
+      }).catch(cause => { if (!control.signal.aborted) note(requestProblem(cause, kind, run.id, false)) })
     }, 3000)
     return () => { clearTimeout(timer); control.abort() }
   }, [kind, run, notice])
@@ -78,16 +98,17 @@ function useRun(kind: Kind) {
     lock.current = control
     setBusy(true)
     note("")
+    let savedId: string | undefined
     try {
       let next: Run
       if (input === undefined) {
-        let id = pending ? run?.id : undefined
-        if (!id) {
+        savedId = pending || run?.status === "UNKNOWN" ? run?.id : undefined
+        if (!savedId) {
           const result = z.object({ runs: z.array(summary).max(1) }).parse(await centropyGet("capabilities/runs", { kind, limit: "1" }, control.signal))
-          id = result.runs[0]?.id
+          savedId = result.runs[0]?.id
         }
-        if (!id) { note("No saved run yet."); return }
-        next = await read(kind, id, control.signal)
+        if (!savedId) { note("No saved run yet."); return }
+        next = await read(kind, savedId, control.signal)
       } else {
         if (intent.current?.input !== input) intent.current = { input, id: crypto.randomUUID() }
         const key = intent.current.id
@@ -105,7 +126,7 @@ function useRun(kind: Kind) {
       }
       if (!control.signal.aborted) { set(next); return next }
     } catch (cause) {
-      if (!control.signal.aborted) note(userMessage(cause, "Could not confirm the request. Check the saved run before retrying."))
+      if (!control.signal.aborted) note(requestProblem(cause, kind, savedId, input !== undefined))
     } finally {
       lock.current = null
       if (!control.signal.aborted) setBusy(false)
@@ -116,7 +137,7 @@ function useRun(kind: Kind) {
 
 function Saved({ task, label }: { task: ReturnType<typeof useRun>; label: string }) {
   return <button type="button" disabled={task.busy || task.pending && !task.notice} onClick={() => void task.start()}>
-    {task.pending ? "Check status" : label}
+    {task.pending || task.run?.status === "UNKNOWN" ? "Check status" : label}
   </button>
 }
 
@@ -208,7 +229,7 @@ export function PdfDesk({ review, onAccepted }: ReviewProps = {}) {
       <div className="ct-public-actions">
         <button type="submit" disabled={!file || index.locked || chat.locked || ready || index.run?.status === "UNKNOWN"}>Index PDF</button>
         <button type="button" disabled={chat.locked || index.busy || index.pending && !index.notice}
-          onClick={() => { chat.reset(); void index.start() }}>{index.pending ? "Check status" : "Load last PDF"}</button>
+          onClick={() => { chat.reset(); void index.start() }}>{index.pending || index.run?.status === "UNKNOWN" ? "Check status" : "Load last PDF"}</button>
       </div>
     </form>
     <Status task={index} message="Indexing the PDF…" />

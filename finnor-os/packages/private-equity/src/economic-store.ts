@@ -6,6 +6,8 @@ import type pg from 'pg';
 import { LedgerFault } from '../../governed-execution/src/protocol';
 import { ownerTransportHash } from '../../governed-execution/src/owner-transport';
 import { enqueueOwnerDeliveryInTransaction } from '../../governed-execution/src/owner-delivery-store';
+import type { EconomicRef } from '../../shared-types/src/economic-attribution';
+import type { EconomicCustodyCommand, economicCustodyOpening, replayEconomicCustody } from '../../orchestration/src/mandate-finance';
 import type { PeMutationContext } from './types';
 export type EconomicRecordKind = 'PREREGISTRATION' | 'SOURCE' | 'ASSIGNMENT' | 'EXPOSURE' | 'MEASUREMENT' | 'VALUATION' | 'COST' | 'ASSESSMENT' | 'AGGREGATION' | 'CORRECTION' | 'INVALIDATION' | 'COMPUTE' | 'BENCHMARK_REGISTRATION' | 'BENCHMARK_ASSESSMENT';
 export interface StoredEconomicRecord {
@@ -155,6 +157,8 @@ export async function listStoredEconomicHistory(ctx: PeMutationContext, estimand
     // Preserve immutable history for audit. Only qualification against a
     // particular field cut needs the live Work check, outside the transaction.
     if (!fieldTestEntryCut || !history.complete) return history;
+    if (history.records.some(isStoredFinanceCustodyRecord))
+        return {...history, complete:false, reason:'FINANCE_CUSTODY_RECONCILIATION_REQUIRED'};
     const origin = history.records.find(row => row.ref.id === estimandId);
     const input = (origin?.payload.mandate as {episodeId?:string} | undefined)?.episodeId;
     if (origin && input && /^[a-f0-9-]{36}$/i.test(input)) {
@@ -186,6 +190,119 @@ export interface EconomicRecordInput {
 export async function persistEconomicRecord(ctx: PeMutationContext, input: EconomicRecordInput) {
     return withTenantTransaction(ctx.auth.tenantId, { userId: economicActor(ctx) }, async (_db, c) => persistEconomicRecordTx(ctx, input, c));
 }
+
+const FINANCE_CUSTODY_SCHEMA = 'finnor.s7.finance-custody-event.v1';
+type FinanceCustodyOpen = ReturnType<typeof economicCustodyOpening.parse>;
+export type FinanceCustodyWrite = FinanceCustodyOpen | EconomicCustodyCommand;
+export type FinanceCustodyCredential = {
+    ref:EconomicRef; principalId:string; receiptId:string; receiptDigest:string; appendAt:string;
+};
+type CustodyState = ReturnType<typeof replayEconomicCustody>;
+type CustodyPayload = {
+    schema:typeof FINANCE_CUSTODY_SCHEMA; sequence:number; command:FinanceCustodyWrite;
+    credential:FinanceCustodyCredential | null;
+};
+export function isStoredFinanceCustodyRecord(record: StoredEconomicRecord) {
+    return record.payload.schema === FINANCE_CUSTODY_SCHEMA;
+}
+
+async function financeCustodyHistoryTx(ctx:PeMutationContext, c:pg.PoolClient, registrationId:string) {
+    const rows = await c.query(`SELECT * FROM finnor_os.s7_economic_records
+        WHERE tenant_id=$1 AND principal_id=$2 AND estimand_id=$3 AND body #>> '{payload,schema}'=$4
+        ORDER BY (body #>> '{payload,sequence}')::integer LIMIT 4097`,
+    [ctx.auth.tenantId,economicActor(ctx),registrationId,FINANCE_CUSTODY_SCHEMA]);
+    if (rows.rows.length > 4096) throw new LedgerFault(413,'FINANCE_CUSTODY_HISTORY_LIMIT');
+    const records = rows.rows.map(decode);
+    const payloads = records.map((record, index) => {
+        const payload = record.payload as unknown as CustodyPayload;
+        if (payload.sequence !== index || record.revisionOf !== (records[index-1]?.ref.id ?? null) ||
+            (index === 0) !== (payload.command?.kind === 'OPEN'))
+            throw new LedgerFault(503,'FINANCE_CUSTODY_HISTORY_INVALID');
+        return payload;
+    });
+    return {records,payloads};
+}
+
+async function projectCustody(open:FinanceCustodyOpen, entries:readonly EconomicCustodyCommand[]):Promise<CustodyState> {
+    const { replayEconomicCustody, EconomicCustodyFault } = await import('../../orchestration/src/mandate-finance');
+    try { return replayEconomicCustody(open.scope,entries); }
+    catch (error) {
+        if (error instanceof EconomicCustodyFault) throw new LedgerFault(409,error.code);
+        throw error;
+    }
+}
+
+export async function readStoredFinanceCustody(ctx:PeMutationContext, registrationId:string) {
+    return withTenantTransaction(ctx.auth.tenantId,{userId:economicActor(ctx),readOnly:true},async (_db,c) => {
+        await authorizeEconomicActor(ctx,c,false);
+        const {records,payloads} = await financeCustodyHistoryTx(ctx,c,registrationId);
+        const opening = payloads[0]?.command;
+        if (opening?.kind !== 'OPEN') return null;
+        const events = payloads.slice(1).map(payload => payload.command as EconomicCustodyCommand);
+        return {opening, head:records.at(-1)!.ref, state:await projectCustody(opening,events)};
+    });
+}
+
+export async function appendStoredFinanceCustody(ctx:PeMutationContext, input:{
+    registrationId:string; command:FinanceCustodyWrite; credential:FinanceCustodyCredential | null;
+}) {
+    const {registrationId,command,credential} = input;
+    const kind = command.kind === 'REVERSE' || command.kind === 'WITHDRAW' ? 'CORRECTION' : 'SOURCE';
+    const idempotencyKey = 'finance-custody:' + ownerTransportHash([registrationId, command.eventId]);
+    const semanticRequestDigest = ownerTransportHash({command,proof:credential?.ref ?? null});
+    return withTenantTransaction(ctx.auth.tenantId,{userId:economicActor(ctx)},async (_db,c) => {
+        await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [`s7-economic:${ctx.auth.tenantId}:${economicActor(ctx)}`]);
+        await authorizeEconomicActor(ctx,c,true);
+        const row = (await c.query(`SELECT * FROM finnor_os.s7_economic_records
+            WHERE tenant_id=$1 AND principal_id=$2 AND record_id=$3`,
+        [ctx.auth.tenantId,economicActor(ctx),registrationId])).rows[0];
+        if (!row) return denied();
+        const registration = decode(row), rightsRef = registration.event.rightsRef;
+        if (registration.kind !== 'PREREGISTRATION' || registration.payload.mode !== 'PROSPECTIVE' ||
+            (registration.payload.mandate as {schema?:string} | undefined)?.schema !== 'finnor.field-test-mandate.v1' ||
+            typeof rightsRef !== 'string') return denied();
+        const {records,payloads} = await financeCustodyHistoryTx(ctx,c,registrationId);
+        const previous = payloads.findIndex(item => item.command.eventId === command.eventId);
+        if (previous !== -1) {
+            const saved = payloads[previous]!;
+            if (ownerTransportHash({command:saved.command,proof:saved.credential?.ref ?? null}) !== semanticRequestDigest)
+                throw new LedgerFault(409,'ECONOMIC_IDEMPOTENCY_CONFLICT');
+            return {record:records[previous]!,semanticReplay:true};
+        }
+        if (records.length >= 4096) throw new LedgerFault(413,'FINANCE_CUSTODY_HISTORY_LIMIT');
+        const open = command.kind === 'OPEN' ? command : payloads[0]?.command;
+        if (open?.kind !== 'OPEN' || (command.kind === 'OPEN' && records.length))
+            throw new LedgerFault(409,'FINANCE_CUSTODY_OPEN_CONFLICT');
+
+        const expectedSigner = command.kind === 'OPEN' ? open.issuers.CLOSE :
+            command.kind === 'ENDORSE' ? open.issuers[command.purpose] :
+            command.kind === 'WITHDRAW' ? command.endorserPrincipalId : null;
+        if ((credential?.principalId ?? null) !== expectedSigner ||
+            (command.kind === 'ENDORSE' && command.endorserPrincipalId !== expectedSigner) ||
+            (credential && !(Date.parse(credential.appendAt) >= Date.parse(command.at))))
+            throw new LedgerFault(409,'FINANCE_CUSTODY_PROOF_BINDING_INVALID');
+        const { now } = (await c.query("SELECT clock_timestamp() AS now")).rows[0] as {now:Date};
+        if (Date.parse(command.at) > now.getTime() || (credential && Date.parse(credential.appendAt) > now.getTime()))
+            throw new LedgerFault(409,'FINANCE_CUSTODY_FUTURE_EVIDENCE');
+        if (command.kind === 'REVERSE' && now.getTime() >= Date.parse(open.scope.tailEndExclusiveAt))
+            throw new LedgerFault(409,'FINANCE_REVERSAL_OUTSIDE_TAIL');
+        const events = payloads.slice(1).map(payload => payload.command as EconomicCustodyCommand);
+        if (command.kind !== 'OPEN') events.push(command);
+        const state = await projectCustody(open,events);
+        const artifact = command.kind === 'CLOSE' ? {close:state.close} : command.kind === 'REVERSE' ? {
+            compensatingJournal:state.journals.at(-1), allocationReweightSignal:state.allocationReweightSignals.at(-1),
+        } : {};
+        return persistEconomicRecordTx(ctx,{
+            kind,rightsRef,semanticRequestDigest,idempotencyKey,estimandId:registrationId,
+            ...(records.length ? {revisionOf:records.at(-1)!.ref.id} : {}),
+            ...(command.kind === 'OPEN' ? {freezeBefore:open.scope.periodStartAt} : {}),
+            payload:{schema:FINANCE_CUSTODY_SCHEMA,sequence:records.length,command,credential,...artifact},
+            validAt:command.at,horizon:'H1',uncertainty:'INDEPENDENT_FINANCE_CUSTODY',
+            dependencies:credential ? [credential.ref] : [],
+        },c);
+    });
+}
+
 /** Native domain publication and S7's original record/delivery origins commit
  * together, without a second notice ledger or a post-commit crash gap. */
 export async function persistEconomicRecordTx(ctx: PeMutationContext, input: EconomicRecordInput, c: pg.PoolClient) {
@@ -239,7 +356,8 @@ export async function persistEconomicRecordTx(ctx: PeMutationContext, input: Eco
     await enqueueOwnerDeliveryInTransaction(c, identity, { kind: 'REFERENCE', identity: ref.id, payload: { reference: { ...ref, content: encodedContent }, rightsRefs: [input.rightsRef], ...((cuts.length || computeReference) ? { relatedReferences: [...cuts, ...(computeReference ? [computeReference] : [])] } : {}) } });
     await enqueueOwnerDeliveryInTransaction(c, identity, { kind: 'EVENT', identity: event.eventId, payload: { event, references: [] } });
     if (financeInput && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(financeInput) &&
-        (input.payload.entryKind || ['ASSESSMENT','COST','CORRECTION','INVALIDATION','VALUATION'].includes(input.kind))) {
+        (input.payload.entryKind || input.payload.schema === FINANCE_CUSTODY_SCHEMA ||
+            ['ASSESSMENT','COST','CORRECTION','INVALIDATION','VALUATION'].includes(input.kind))) {
         const work = (await c.query(`SELECT w.id FROM finnor_os.works w JOIN finnor_os.work_inputs i
             ON i.tenant_id=w.tenant_id AND i.work_id=w.id
             WHERE w.tenant_id=$1 AND i.id=$2 AND i.created_by=$3 AND w.created_by=$3`,

@@ -11,7 +11,7 @@ const quantity = z.int().min(0).max(1_000_000_000);
 const price = Amount.refine(s => !s.startsWith("-") && s.length <= 22);
 const line = z.record(label, z.union([quantity, z.string().min(1).max(64)]));
 const ticket = z.strictObject({ number: label, lines: z.array(line).min(1).max(16) });
-const scope = z.strictObject({ companyId: z.uuid(), currency: z.string(), account: label });
+const scope = z.strictObject({ companyId: z.uuid(), currency: z.string().regex(/^[a-z]{3}$/i), account: label });
 const invoices = scope.extend({
   posted: z.array(ticket.extend({ units: quantity.positive() })).min(4).max(32),
   unbilled: z.array(ticket).max(8).default([]),
@@ -28,13 +28,19 @@ type Line = z.infer<typeof line>;
 type Tariff = z.infer<typeof terms>["tariff"];
 type Dispatch = z.infer<typeof schedule>["dispatches"][number];
 export type Statement = Pick<ResearchSignal, "sourceId" | "versionId" | "contentHash"> & { content: string };
-const unique = (xs: string[]) => new Set(xs).size === xs.length;
+const canonical = (id: string) => id.trim().toLowerCase();
+const unique = (ids: string[]) => {
+  const keys = ids.map(canonical);
+  return keys.every(Boolean) && new Set(keys).size === keys.length;
+};
 
 // One complete, current book per principal. Never choose the convenient
 // version among duplicate books, superseding amendments or mixed accounts.
 export function readStatements(m: AcceptedMandate, sources: Statement[], now: number) {
   const b = m.basis;
-  if (!b || !m.period || !m.root || m.reportingCurrency !== b.currency || sources.length !== 3 ||
+  if (!b || !m.period || m.root?.entityType !== "external_organization" ||
+      canonical(m.root.entityId) !== canonical(b.companyId) ||
+      !m.reportingCurrency || canonical(m.reportingCurrency) !== canonical(b.currency) || sources.length !== 3 ||
       !unique(sources.map(s => s.sourceId)) || !unique(sources.map(s => s.versionId))) return;
   const sheet = z.union([invoices, schedule, terms]);
   const sheets: z.infer<typeof sheet>[] = [];
@@ -45,13 +51,14 @@ export function readStatements(m: AcceptedMandate, sources: Statement[], now: nu
     // Duplicate JSON members could otherwise replace a veto or a charge.
     if (JSON.stringify(input) !== compact) return;
     const parsed = sheet.safeParse(input);
-    if (!parsed.success || parsed.data.companyId !== b.companyId || parsed.data.currency !== b.currency) return;
+    if (!parsed.success || canonical(parsed.data.companyId) !== canonical(b.companyId) ||
+        canonical(parsed.data.currency) !== canonical(b.currency)) return;
     sheets.push(parsed.data);
   }
   const ledger = sheets.find(s => "posted" in s);
   const jobs = sheets.find(s => "dispatches" in s);
   const t = sheets.find(s => "tariff" in s);
-  if (!ledger || !jobs || !t || !sheets.every(s => s.account === ledger.account)) return;
+  if (!ledger || !jobs || !t || !sheets.every(s => canonical(s.account) === canonical(ledger.account))) return;
   const { tariff } = t;
   const { posted, unbilled } = ledger;
   const { dispatches } = jobs;

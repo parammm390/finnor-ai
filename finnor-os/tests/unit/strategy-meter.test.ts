@@ -37,9 +37,13 @@ function source() {
 }
 
 type Records = ReturnType<typeof source>;
-function build(data: Records, cash = availableHeadroom(mandate), at = today) {
-  const statements = Object.values(data).map(d => ({ sourceId: randomUUID(), versionId: randomUUID(),
+function meterSheets(data: Records) {
+  return Object.values(data).map(d => ({ sourceId: randomUUID(), versionId: randomUUID(),
     contentHash: "d".repeat(64), content: JSON.stringify({ companyId, currency: "USD", account: "south", ...d }) }));
+}
+
+function build(data: Records, cash = availableHeadroom(mandate), at = today) {
+  const statements = meterSheets(data);
   const docs = readStatements(mandate, statements, +at);
   const p = docs && meterProposal(docs, cash);
   if (!p) return;
@@ -61,6 +65,49 @@ function build(data: Records, cash = availableHeadroom(mandate), at = today) {
 const incumbent = Proposal.parse({ key:"record/service", lever:"Pricing", activity:"pricing", experiment:"Compare prices",
   projectedNet:"8", cashRequired:"3", objections:[], source:"Existing quote", exposure:"rates" });
 const challenge = (p: typeof incumbent) => challengeStrategies(mandate, [incumbent,p], "120", [], undefined, today);
+
+it.each([
+  { entityType: "external_organization", entityId: "12345678-abcd-4321-8abc-123456789abc" },
+  { entityType: "pe_fund", entityId: companyId },
+  null,
+] as const)("rejects a statement book without the corresponding company root (%j)", root => {
+  expect(readStatements({ ...mandate, root }, meterSheets(source()), +today)).toBeUndefined();
+});
+
+it.each(["sourceId", "versionId", "ticket", "dispatch"] as const)("rejects a case-variant duplicate %s", field => {
+  const data = source();
+  if (field === "ticket") {
+    data.invoices.posted[0]!.number = "INV-01";
+    data.invoices.unbilled[0]!.number = "inv-01";
+  }
+  if (field === "dispatch") {
+    data.schedule.dispatches[0]!.ref = "D1";
+    data.schedule.dispatches[1]!.ref = "d1";
+  }
+  const sheets = meterSheets(data);
+  if (field === "sourceId" || field === "versionId") {
+    sheets[0]![field] = " 12345678-ABCD-4321-8ABC-123456789ABC ";
+    sheets[1]![field] = "12345678-abcd-4321-8abc-123456789abc";
+  }
+  expect(readStatements(mandate, sheets, +today)).toBeUndefined();
+});
+
+it("treats equivalent company, currency and account casing as one perimeter", () => {
+  const sheets = meterSheets(source());
+  sheets[1]!.content = JSON.stringify({ ...JSON.parse(sheets[1]!.content),
+    companyId: companyId.toUpperCase(), currency: "usd", account: "SOUTH" });
+  const scoped = { ...mandate, root: { ...mandate.root!, entityId: companyId.toUpperCase() } };
+  expect(readStatements(scoped, sheets, +today)).toBeDefined();
+});
+
+it.each([
+  { account: "South-East" }, { account: "south " }, { currency: "eur" }, { currency: "Usd " },
+  { companyId: "12345678-ABCD-4321-8ABC-123456789ABC" }, { companyId: ` ${companyId}` },
+])("rejects a mixed or malformed sheet perimeter (%j)", fields => {
+  const sheets = meterSheets(source());
+  sheets[2]!.content = JSON.stringify({ ...JSON.parse(sheets[2]!.content), ...fields });
+  expect(readStatements(mandate, sheets, +today)).toBeUndefined();
+});
 
 // Regression property
 it("tests a disputed billing unit before displacing the incumbent and prices the whole cover", () => {

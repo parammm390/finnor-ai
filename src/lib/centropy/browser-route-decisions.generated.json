@@ -137,6 +137,7 @@
       ["underwriting/sensitivities/:id",4],
       ["workforce/execution-programs/:id",4],
       ["works/:id/execution",4],
+      ["works/:id/mandate-scope",4],
       ["works/:id/objective",4],
       ["works/:id/replay",4]
     ],
@@ -207,6 +208,7 @@
       ["workforce/participants/:id",46],
       ["workforce/proposals/:id",46],
       ["works/:id/handoff",48],
+      ["works/:id/mandate-scope",47],
       ["works/:id/objective",47],
       ["works/:id/retry",48]
     ],
