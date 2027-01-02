@@ -8,8 +8,8 @@
     "scope": "Credential-free registration metadata; not tenant authority, executed owner coverage or public HTTP admission"
   },
   "schema": "centropy.capability-coverage-audit/v1",
-  "generatedAt": "2027-01-02T01:20:11.654Z",
-  "sourceBaseCommit": "d5a65a1ebcf66375515736a3cf71b87199d80282",
+  "generatedAt": "2027-01-02T01:34:56.329Z",
+  "sourceBaseCommit": "0800b1ce4aaaedbf7741a7109929bab0963f7ed9",
   "manifestSha256": "73f2a990c461368569d7c2fce139ffd0321dc6cf5de2224ff1435b9af0be8122",
   "formsSha256": "d4e244130c6f632b2f2ec5c1788f0b8d38af4343f462b611bc756417d3637538",
   "method": "Actual API catalogue and independently re-enumerated canonical planner metadata; import graph from active CENTROPY route entries; literal API call bindings; typed human form registrations; explicit restricted/compatibility/protocol classifications. Source presence is not execution evidence.",
@@ -1390,7 +1390,7 @@
       },
       {
         "file": "finnor-os/packages/shared-types/src/mission-ports.ts",
-        "sha256": "fb10bb6b5734645286b39db927a2215342adc8f92f1d11696bbda70088f0e784"
+        "sha256": "2963b393a114f088cfb949783e701a9c9aef2fa3f2b370705ab50877d3d57ff9"
       },
       {
         "file": "finnor-os/packages/shared-types/src/meter-comparison.ts",
@@ -2210,7 +2210,7 @@
       },
       {
         "file": "src/components/centropy/thread/MandateProgress.tsx",
-        "sha256": "0147eba3c86a913b69b54fffdf860f541daade26ac5710991cea213ad3462749"
+        "sha256": "c6666b80ec813e11ed2c536bbd4b396a8e3a5d920c2dc8723e997cb28523b7bf"
       },
       {
         "file": "src/components/centropy/thread/MandateScope.tsx",
@@ -15871,7 +15871,8 @@
         "e2e/centropy-deal-delivery.spec.ts",
         "e2e/centropy-employee-desk.spec.ts",
         "e2e/centropy-workspace-views.spec.ts",
-        "finnor-os/tests/integration/centropy-cloud/production.test.ts"
+        "finnor-os/tests/integration/centropy-cloud/production.test.ts",
+        "finnor-os/tests/integration/pe-objective-world-scope.test.ts"
       ],
       "source": "finnor-os/apps/api/app/api/company-brain/canvas-cut/route.ts",
       "disposition": "ACTIVE_DIRECT_FRONTEND_PATH",

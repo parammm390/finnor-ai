@@ -159,6 +159,7 @@ export const MissionRevision = z.object({
   version: z.literal(MISSION_EVENT_VERSION), mandate: MandateV1, revision: z.number().int().positive(),
   generation: z.number().int().positive(), ownerId: uuid,
   reporting_perimeter: ReportingPerimeter.optional(),
+  perEntityFinance: z.strictObject({ companyId: uuid, netProfit: MoneyRange.nullable() }).optional(),
   holdBaseline: z.strictObject({
     incrementalProfit: z.literal("0"), baselineProfit: Amount.nullable(), opportunityCost: Amount.nullable(),
   }).optional(),
@@ -196,6 +197,9 @@ export const MissionRevision = z.object({
   readId: uuid.nullable(), next: Investigation, pending: z.array(Investigation).max(8),
 }).strict().superRefine((r, ctx) => {
   const m = r.mandate, s = r.source;
+  if (r.perEntityFinance && (!r.reporting_perimeter?.includedEntityIds.includes(r.perEntityFinance.companyId) ||
+      r.perEntityFinance.companyId !== m.basis?.companyId || r.measures.netProfit !== null))
+    ctx.addIssue({ code: "custom", message: "Unbound per-company finance" });
   if (r.organization) {
     const o = r.organization, keys = o.groups.flatMap(g => g.keys);
     if (o.readId !== r.readId || o.ownerId !== r.ownerId || o.generation !== r.generation ||

@@ -22,6 +22,19 @@ const value = MissionRevision.parse({
 })
 
 describe("Current mandate on Work", () => {
+  it("labels per-company evidence without counting it as mandate profit", () => {
+    const scoped = {
+      ...value, reporting_perimeter: { includedEntityIds: [id(6), id(7)], excludedEntityIds: [] },
+      mandate: { ...value.mandate, basis: { companyId: id(6), reportingEntityId: id(6),
+        perimeter: "Standalone", accountingBasis: "accrual", currency: "USD" } },
+      perEntityFinance: { companyId: id(6), netProfit: { lower: "1200", upper: "1200" } },
+    }
+    const ui = renderToStaticMarkup(<MandateProgress value={MissionRevision.parse(scoped)} />)
+    expect(ui).toContain("Per-company finance · USD 1,200")
+    expect(ui).toContain("Consolidation has not been verified")
+    expect(ui).toContain("Verified net profit · Unavailable")
+    expect(MissionRevision.safeParse({ ...scoped, perEntityFinance: { companyId: id(8), netProfit: null } }).success).toBe(false)
+  })
   it("puts the exact target, applicable period, constraints and scope decision first", () => {
     const ui = renderToStaticMarkup(<MandateProgress value={MissionRevision.parse({
       ...value, unknowns: ["company and reporting perimeter"],

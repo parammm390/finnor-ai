@@ -5857,6 +5857,60 @@ describe.skipIf(!available)("authenticated PE objective world scope", () => {
     expect(rows.at(-1)).toMatchObject({ reporting_perimeter: saved.body.scope,
       mandate: { workInputId: rows[0].mandate.workInputId }, measures: { netProfit: null }, selected: [] });
     expect((await http.read(path)).body.scope).toEqual(saved.body.scope);
+    expect((await admin.query(`SELECT dirty FROM finnor_os.work_mandate_watches WHERE tenant_id=$1 AND work_id=$2`,
+      [tenantId, workId])).rows[0]?.dirty).toBe(true);
+    expect((await http.read("works/" + workId)).body.work?.mandateProgress?.revision).toBe(saved.body.revision);
+    const { stageCanvasCut } = await import("../../../src/components/centropy/canvas/canvas-read-cut");
+    const canvasSelection = { root: null, workId, icCaseId: null };
+    const loadCanvas = () => http.request("company-brain/canvas-cut", canvasSelection);
+    for (const read of [await loadCanvas(), await loadCanvas()]) {
+      expect(read.status).toBe(200);
+      expect(read.body.manifest.unavailable).not.toContain("work");
+      const canvas = await stageCanvasCut(read.body, canvasSelection, { tenantId, employeeId: actorId });
+      expect(canvas.work?.mandateProgress).toMatchObject({
+        revision: saved.body.revision, reporting_perimeter: saved.body.scope, proposals: [], selected: [],
+      });
+    }
+  });
+
+  it("retains accrual evidence for standalone and multiple companies and accepts a replacement company's evidence", async () => {
+    const replacement = randomUUID();
+    await admin.query(`INSERT INTO finnor_os.external_organizations(id,tenant_id,organization_key,name,kind)
+      VALUES($1,$2,$3,'Replacement company','other')`, [replacement, tenantId, randomUUID()]);
+    const { workId } = (await http.request("actions", { instruction: portfolioSentence,
+      channel: "text", idempotencyKey: randomUUID(), activeContext: context(fund) })).body;
+    const origin = (await missionRows(workId))[0].mandate;
+    const path = `works/${workId}`;
+    const scope = (ids: string[], consolidationBasis = "Standalone") => http.request(path + "/mandate-scope", {
+      includedEntityIds: ids, excludedEntityIds: [], consolidationBasis,
+    });
+    const record = (id: string, expectedSequence: number) => http.request(path + "/objective", {
+      command: "record_evidence", expectedRevision: 1, expectedSequence,
+      profile: { version: 1, workInputId: origin.workInputId, root: fund,
+        basis: { ...operatingFacts(origin.period), companyId: id, reportingEntityId: id } },
+    });
+    const progress = async () => (await http.read(path)).body.work?.mandateProgress;
+    expect((await scope([companyId])).status).toBe(200);
+    const first = await record(companyId, 0);
+    expect(first.status, JSON.stringify(first.body)).toBe(201);
+    await driveMission(workId);
+    expect((await missionRows(workId)).at(-1).mandate.basis.companyId).toBe(companyId);
+    expect(await progress()).toMatchObject({ mandate: { basis: { companyId, accountingBasis: "accrual" } } });
+
+    expect((await scope([companyId], "Consolidated")).status).toBe(200);
+    expect(await progress()).toMatchObject({ perEntityFinance: { companyId }, measures: { netProfit: null } });
+
+    expect((await scope([companyId, replacement])).status).toBe(200);
+    expect(await progress()).toMatchObject({ mandate: { basis: { companyId, accountingBasis: "accrual" } },
+      perEntityFinance: { companyId, netProfit: null }, measures: { netProfit: null } });
+
+    expect((await scope([replacement])).status).toBe(200);
+    expect((await missionRows(workId)).at(-1).mandate.basis).toBeNull();
+    expect((await record(companyId, 1)).status).toBe(404);
+    const submitted = await record(replacement, 1);
+    expect(submitted.status, JSON.stringify(submitted.body)).toBe(201);
+    expect(await progress()).toMatchObject({ evidenceSequence: 2,
+      mandate: { basis: { companyId: replacement, accountingBasis: "accrual" } }, measures: { netProfit: null } });
   });
 
   it("finds recurring repairs in a scoped register during an ordinary fund review and retracts stale options", async () => {

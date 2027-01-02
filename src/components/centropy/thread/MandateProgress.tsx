@@ -167,6 +167,7 @@ export function MandateProgress({ value, compact = false, advice, onScopeChanged
         {!!policy?.frozen.length && <ul>{policy.frozen.map(item => <li key={item}>{constraintLabels[item]}</li>)}</ul>}
       </header>
       <MandateScope key={mandate.workId} workId={mandate.workId} onChanged={onScopeChanged} />
+      {value.perEntityFinance && <p>Per-company finance · {interval(value.perEntityFinance.netProfit)}. Consolidation has not been verified; this result does not count toward the target.</p>}
       <DecisionCard key={value.revision} value={value} money={money} />
     </>}
     {quote && suggestion && <p aria-label="Compute advice">

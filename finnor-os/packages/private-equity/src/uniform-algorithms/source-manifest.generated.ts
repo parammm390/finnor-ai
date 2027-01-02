@@ -304,7 +304,7 @@ export default {
     },
     {
       "path": "docs/centropy/capability-coverage.json",
-      "sha256": "5ab654e7958b20b1d215fbd6c0aba0ef2da517ea57990ca8d3b4eb80b817953b"
+      "sha256": "5663b68570461ae1d63ae5b98eac1bf6ab6f290bdf725e7f7aa6cb2e10b46669"
     },
     {
       "path": "finnor-os/scripts/postx/y5/build-installed.mjs",
@@ -6332,7 +6332,7 @@ export default {
     },
     {
       "path": "finnor-os/apps/api/lib/canvas-cut.ts",
-      "sha256": "d1e88f82259b04c483d2ef966a0d44af96c9ca103af1476d13b9a16cdef32659"
+      "sha256": "207ef5b82bc72e4ab440238d9e8e99102df86418d40402a5347d707639cd7700"
     },
     {
       "path": "finnor-os/apps/api/lib/work-access.ts",
@@ -7092,7 +7092,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/db/mandate-revisions.ts",
-      "sha256": "a1dfbb258173978de935a67a5ee420b778faf38f6bb81438c95186c962bca6ce"
+      "sha256": "5de692b06ee6fdb40a2bf3d51aaecdd631f8ab5f079dd707cd2b4bc4e334e5ab"
     },
     {
       "path": "finnor-os/packages/orchestration/src/advance-mission.ts",
@@ -7112,7 +7112,7 @@ export default {
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-progress.ts",
-      "sha256": "734e687a15c0bbb4295427155fc7430d14321ea52411b518b24150b2091b3684"
+      "sha256": "1e83ebb640f4fb2a46de612c57ee3ed8a2b10b804e38589dbdc6859d0382718b"
     },
     {
       "path": "finnor-os/packages/orchestration/src/mandate-research.ts",
@@ -7136,11 +7136,11 @@ export default {
     },
     {
       "path": "finnor-os/packages/shared-types/src/mission-ports.ts",
-      "sha256": "fb10bb6b5734645286b39db927a2215342adc8f92f1d11696bbda70088f0e784"
+      "sha256": "2963b393a114f088cfb949783e701a9c9aef2fa3f2b370705ab50877d3d57ff9"
     },
     {
       "path": "src/components/centropy/thread/MandateProgress.tsx",
-      "sha256": "0147eba3c86a913b69b54fffdf860f541daade26ac5710991cea213ad3462749"
+      "sha256": "c6666b80ec813e11ed2c536bbd4b396a8e3a5d920c2dc8723e997cb28523b7bf"
     },
     {
       "path": "finnor-os/packages/private-equity/src/mandate-finance.ts",
@@ -7447,5 +7447,5 @@ export default {
       "sha256": "cdacbea9fe4f5a68f93bdf506dad2a71ab7b5efd9826284d31aeabec3ce07726"
     }
   ],
-  "sourceDigest": "af0989043c8da9ce0c957df33af9c7593ae919f7663e8a0b9bc9cbf42196fdc7"
+  "sourceDigest": "692120322d7f4900398583d49d5dd9691dd88189818b5a92c632c8681efdc2a7"
 } as const;
